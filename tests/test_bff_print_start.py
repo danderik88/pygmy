@@ -243,11 +243,11 @@ class PrintStartTest(unittest.TestCase):
         self.assertEqual(payload(self.confirm(token))["outcome"], "confirmed")
         self.link.start_print.assert_called_once_with("cubo.gcode.3mf", (0, 2))
 
-    def test_two_colour_start_refuses_when_a_colour_has_no_ams_slot(self):
-        with self.assertRaisesRegex(server.ToolError, "Nessuno slot AMS per il filamento 2"):
-            self.two_colour_start("#000000")
-        self.link.start_print.assert_not_called()
-        self.upload_ftp.assert_not_called()
+    def test_two_colour_start_uses_the_nearest_colour_when_one_is_not_loaded(self):
+        """the user 2026-11-28: a colour that is not loaded prints anyway on the nearest one of the same material."""
+        token = self.two_colour_start("#000000")  # black: red is nearer than white
+        self.assertEqual(payload(self.confirm(token))["outcome"], "confirmed")
+        self.link.start_print.assert_called_once_with("cubo.gcode.3mf", (0, 2))
 
     def picked(self, feed, filaments=("PLA", "PLA"), colors=("#FF0000", "#FFFFFF")):
         """A sliced file with the spools picked in Print now, as _slice_request stores them."""

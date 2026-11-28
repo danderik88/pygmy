@@ -72,7 +72,7 @@ class StartNotSeenNote(unittest.TestCase):
 START_UPLOAD = {"name": "air_test.gcode.3mf", "weight_g": 10, "filament": "PLA", "nozzle": 0.4, "time_s": 600}
 
 
-def prepare_summary(ams_units):
+def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=None, db=None):
     captured = {}
 
     def fake_issue_token(alias, action, params, summary, photo_url=None):
@@ -83,14 +83,16 @@ def prepare_summary(ams_units):
         "printer_id": mock.DEFAULT, "require_support": mock.DEFAULT, "assert_unlocked": mock.DEFAULT,
         "load_upload": START_UPLOAD, "upload_color": None, "blocked_reason": None, "check_compatible": None,
         "plate_mismatch": None, "snapshot_jpeg": b"jpg", "filament_note": "", "store_photo": "url",
-        "image_content": {}, "load_profile": {},
+        "image_content": {}, "load_profile": {}, "feed_for": (0, feed_note), "upload_filaments": filaments or [],
     }
     # each value is what the patched function returns (a bare dict would replace the function itself)
     patches = {k: v if v is mock.DEFAULT else mock.Mock(return_value=v) for k, v in patches.items()}
+    status = {"state": "IDLE", "ams_units": ams_units, **(raw or {})}
     with mock.patch.multiple(server, **patches), \
-            mock.patch.object(server, "read_status", return_value={"state": "IDLE", "ams_units": ams_units}), \
+            mock.patch.object(server, "read_status", return_value=status), \
+            mock.patch.object(server, "DB", db), \
             mock.patch.object(server, "issue_token", side_effect=fake_issue_token):
-        server.tool_prepare_print_start({"printer": "alpha", "file_id": 7})
+        server.tool_prepare_print_start({"printer": "alpha", "file_id": 7, **(args or {})})
     return captured["summary"]
 
 
@@ -102,6 +104,39 @@ class PrepareDryingNote(unittest.TestCase):
 
     def test_no_note_without_drying(self):
         self.assertNotIn("is drying", prepare_summary([{"unit": "A", "drying": False}]))
+
+
+class PrepareColourNote(unittest.TestCase):
+    def test_colour_note_is_shown(self):
+        text = prepare_summary([], feed_note="the file asks for PETG #0ACC38, none loaded in that colour: using A4 PETG #17A040")
+        self.assertIn("Colour: the file asks for", text)
+
+    def test_no_colour_note(self):
+        self.assertNotIn("Colour:", prepare_summary([], feed_note=None))
+
+
+AMS_UNITS = {"ams": [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA"}, {"id": 1, "tray_type": "PETG"}]}]}
+PETG = [{"id": 1, "type": "PETG", "color": "#000000"}]
+
+
+class PrepareSlot(unittest.TestCase):
+    def test_slot_is_chosen_and_stored_like_print_now(self):
+        db = mock.Mock()
+        text = prepare_summary([], args={"slot": "A2"}, filaments=PETG, raw=AMS_UNITS, db=db)
+        self.assertIn("Slot: A2 (chosen).", text)
+        db.execute.assert_called_once_with("UPDATE uploads SET feed=? WHERE file_id=?", ("[1]", 7))
+        db.commit.assert_called_once()
+
+    def test_slot_holding_another_material_is_refused(self):
+        with self.assertRaises(server.ToolError) as ctx:
+            prepare_summary([], args={"slot": "A1"}, filaments=PETG, raw=AMS_UNITS, db=mock.Mock())
+        self.assertIn("Slot A1 holds PLA, the file needs PETG", str(ctx.exception))
+
+    def test_slot_needs_a_one_filament_file(self):
+        two = [{"id": 1, "type": "PETG"}, {"id": 2, "type": "PLA"}]
+        with self.assertRaises(server.ToolError) as ctx:
+            prepare_summary([], args={"slot": "A2"}, filaments=two, raw=AMS_UNITS, db=mock.Mock())
+        self.assertIn("one-filament", str(ctx.exception))
 
 
 def wait(start_reply, timeout_s):

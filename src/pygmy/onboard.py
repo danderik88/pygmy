@@ -401,12 +401,26 @@ def pick_feed(material, color, trays, external):
     if same(ext) and (want is None or _rgb(ext.get("color")) == want):
         return 254, None
     only = [t for t in trays if same(t)]
-    if len(only) == 1:
-        return only[0]["index"], f"colore diverso dal file: uso {only[0]['slot']} {material}"
-    if same(ext) and not only:
-        return 254, "colore diverso dal file: uso la bobina esterna"
-    loaded = [f"{t['slot']} {t['material']}" for t in trays] + ([f"esterna {ext['material']}"] if ext.get("material") else [])
-    raise ValueError(f"serve {material}{' ' + want if want else ''}: caricati " + (", ".join(loaded) or "nessuno"))
+    if only:
+        # Like Bambu Studio: any tray of the right material can print it; take the nearest colour and say so.
+        best = min(only, key=lambda t: _color_distance(want, _rgb(t.get("color"))))
+        return best["index"], (f"the file asks for {material} #{want}, none loaded in that colour:"
+                               f" using {best['slot']} {material} #{_rgb(best.get('color'))}")
+    if same(ext):
+        return 254, f"the file asks for {material} #{want}: using the external spool #{_rgb(ext.get('color'))}"
+    loaded = [f"{t['slot']} {t['material']} #{_rgb(t.get('color'))}" for t in trays]
+    if ext.get("material"):
+        loaded.append(f"external {ext['material']} #{_rgb(ext.get('color'))}")
+    raise ValueError(f"the file needs {material}{' #' + want if want else ''}, none loaded (loaded: "
+                     + (", ".join(loaded) or "nothing") + f"): load {material} and try again")
+
+
+def _color_distance(a, b):
+    """RGB distance between two RRGGBB strings; unknown colours sort last."""
+    try:
+        return sum((int(a[i:i + 2], 16) - int(b[i:i + 2], 16)) ** 2 for i in (0, 2, 4))
+    except (TypeError, ValueError):
+        return 1 << 20
 
 
 SLOT_FIELDS = ("material", "name", "color", "remain", "profile_id", "nozzle_temp_min",

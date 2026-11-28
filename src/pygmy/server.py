@@ -1315,6 +1315,31 @@ def slot_index(slot):
     return 254
 
 
+def pick_slot(slot, file_id, raw):
+    """Store the AMS tray the agent chose for this one-filament file, like Print now; ToolError naming what is loaded."""
+    slot = str(slot).strip().upper()
+    slot = "HT1" if slot == "HT" else slot
+    if slot != "EXTERNAL" and not re.fullmatch(r"[A-D][1-4]|HT[1-9]", slot):
+        raise ToolError(f"Unknown slot {slot}: use A1..D4, HT, HT1..HT9 or external")
+    index = slot_index(slot)
+    filaments = upload_filaments(file_id)
+    if len(filaments) != 1:
+        raise ToolError(f"slot works for one-filament files; this file has {len(filaments)} filaments:"
+                        " pick the slots in Print now")
+    needed = (filaments[0]["type"] or "").upper()
+    if index == 254:
+        held, name = ((raw.get("vt_tray") or [{}])[0] or {}).get("tray_type"), "External spool"
+    else:
+        tray = next((t for t in onboard.ams_trays(raw.get("ams")) if t["index"] == index), None)
+        held, name = (tray["material"] if tray else None), f"Slot {slot}"
+    if (held or "").upper() != needed:
+        raise ToolError(f"{name} {'holds ' + held if held else 'is empty'}, the file needs {needed}")
+    if DB is not None:
+        DB.execute("UPDATE uploads SET feed=? WHERE file_id=?", (json.dumps([index]), file_id))
+        DB.commit()
+    return index
+
+
 def chosen_feed(file_id, raw):
     """The trays picked in Print now for this file, checked against what is loaded now; None when nothing was picked.
 
@@ -1814,16 +1839,29 @@ def tool_prepare_print_start(args):
         assert_unlocked(alias)
         raw = read_status(alias)
         color = upload_color(args.get("file_id"))
-        reason = blocked_reason("start", raw) or check_compatible(load_profile(alias), upload, raw, color, args.get("file_id")) or plate_mismatch(alias, upload)
+        profile = load_profile(alias)
+        if args.get("slot"):
+            pick_slot(args["slot"], args.get("file_id"), raw)
+        reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, args.get("file_id")) or plate_mismatch(alias, upload)
         if reason:
             raise ToolError(f"Can't start on {alias}: {reason}")
         jpeg = snapshot_jpeg(pid)
         weight = f", {upload['weight_g']} g" if upload["weight_g"] is not None else ""
+        feed_note = None
+        if profile.get("kind") != "moonraker":  # Klipper: no AMS feed, like check_compatible
+            try:
+                feed_note = feed_for(upload, raw, color)[1]
+            except (ValueError, ftps.UploadError):
+                feed_note = None
         summary = (
             f"Avvio di '{upload['name']}' su {alias}: {upload['filament']}, ugello {upload['nozzle']}, "
             f"circa {upload['time_s'] // 60} minuti{weight}. {filament_note(alias, upload)} "
             "Guarda la foto: il piatto deve essere libero."
         )
+        if args.get("slot"):
+            summary += f" Slot: {args['slot']} (chosen)."
+        if feed_note and not args.get("slot"):  # a chosen slot wins over the nearest colour
+            summary += " Colour: " + feed_note + "."
         for unit in raw.get("ams_units") or []:
             if unit.get("drying"):
                 summary += (f" AMS {unit.get('unit')} is drying: some printers refuse to start a print while an AMS is drying;"
@@ -3383,6 +3421,7 @@ LIGHT_SWITCH = {"type": "object", "properties": {
 TOKEN = {"token": {"type": "string", "description": "confirm_token restituito dal prepare"}}
 TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
 FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script bff-upload.sh"}}
+SLOT = {"slot": {"type": "string", "description": "optional AMS slot to use, e.g. A2, B1, HT or external; default: the tray matching the file's material and nearest colour"}}
 CONFIRM_RULE = " Mostra il riepilogo all'utente e chiama il confirm solo dopo il suo si' esplicito."
 HOME_AXES = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X (Z fermo), all = G28 (Z tasta il piatto)"}}
 HOME_AXES_KLIPPER = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X Y (Z fermo), all = G28 (Z tasta il piatto)"}}
@@ -3418,7 +3457,7 @@ TOOLS = {
     "set_temperature": (tool_set_temperature, "Imposta una temperatura entro la soglia del profilo.", schema(**TEMP, **KEY), True),
     "prepare_temperature": (tool_prepare_temperature, "Prepara una temperatura sopra soglia." + CONFIRM_RULE, schema(**TEMP), True),
     "confirm_temperature": (tool_confirm_temperature, "Applica la temperatura preparata, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
-    "prepare_print_start": (tool_prepare_print_start, "Controlla stampante e file e scatta la foto del piatto. Mostra foto, photo_url e riepilogo completo, avvisi sulla bobina compresi, all'utente e chiama il confirm solo dopo il suo si' esplicito.", schema(**FILE_ID), True),
+    "prepare_print_start": (tool_prepare_print_start, "Controlla stampante e file e scatta la foto del piatto. Mostra foto, photo_url e riepilogo completo, avvisi sulla bobina compresi, all'utente e chiama il confirm solo dopo il suo si' esplicito.", {**schema(**FILE_ID, **SLOT), "required": ["printer", "file_id"]}, True),
     "confirm_print_start": (tool_confirm_print_start, "Avvia la stampa preparata, dopo il si' dell'utente sulla foto del piatto.", schema(**TOKEN, **KEY), True),
     "prepare_home": (tool_prepare_home, "Prepara l'azzeramento assi con la foto del piatto: giudica la foto prima di confermare. Mai durante una stampa." + CONFIRM_RULE, schema(**HOME_AXES), True),
     "confirm_home": (tool_confirm_home, "Esegue l'azzeramento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
