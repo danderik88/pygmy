@@ -126,6 +126,7 @@ CREATE TABLE IF NOT EXISTS settings (printer TEXT, key TEXT, value TEXT, PRIMARY
 CREATE TABLE IF NOT EXISTS print_requests (id INTEGER PRIMARY KEY, printer TEXT, url TEXT, created REAL, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, printer TEXT, file_id INTEGER, own INTEGER, created REAL);
 CREATE TABLE IF NOT EXISTS models (request_id INTEGER PRIMARY KEY, data BLOB);
+CREATE TABLE IF NOT EXISTS error_codes (printer TEXT, code TEXT, description TEXT, first_seen REAL, last_seen REAL, count INTEGER, PRIMARY KEY (printer, code));
 """
 
 
@@ -354,8 +355,44 @@ def hms_handling(item):
     return "persona" if (item.get("module"), item.get("code")) in HANDS_ON_HMS else "sicurezza"
 
 
-def attention(raw):
-    found = [{"handling": hms_handling(e), "description": e.get("description")} for e in raw.get("hms_errors") or []]
+ERROR_CODE_WRITES = {}
+
+
+def record_error_codes(raw, printer):
+    """Keep every fault code seen, so one that has no text yet can be described later."""
+    # ponytail: in-memory throttle, a restart may rewrite each code once more.
+    try:
+        if DB is None:
+            return
+        now = time.time()
+        with DB:
+            for item in raw.get("hms_errors") or []:
+                code = item.get("full_code")
+                key = (printer, code)
+                if not code or now - ERROR_CODE_WRITES.get(key, 0) < 60:
+                    continue
+                ERROR_CODE_WRITES[key] = now
+                DB.execute(
+                    "INSERT INTO error_codes (printer, code, description, first_seen, last_seen, count) "
+                    "VALUES (?, ?, ?, ?, ?, 1) ON CONFLICT(printer, code) DO UPDATE SET "
+                    "last_seen=excluded.last_seen, count=count+1, description=excluded.description",
+                    (printer, code, item.get("description"), now, now))
+    except Exception:  # Bookkeeping must never break a status read.
+        pass
+
+
+def fault_actions(raw, printer=None):
+    """Tools that can answer a paused fault remotely: resume/stop, plus ignore for a Bambu popup."""
+    if raw.get("state") != "PAUSE":
+        return []
+    return ["resume", "stop"] + (["ignore"] if as_int(raw.get("print_error")) and is_bambu(printer) else [])
+
+
+def attention(raw, printer=None):
+    actions = fault_actions(raw, printer)
+    found = [{"handling": hms_handling(e), "description": e.get("description"), "actions": actions}
+             for e in raw.get("hms_errors") or []]
+    record_error_codes(raw, printer or "")
     # A Klipper error seen while idle (e.g. a probe miss during homing): shown and notified, not an active HMS fault.
     return found + ([{"handling": "sicurezza", "description": raw["idle_error"]}] if raw.get("idle_error") else [])
 
@@ -369,7 +406,7 @@ def status_dict(args):
     result = {key: raw.get(key) for key in STATUS_FIELDS}
     result["printer"] = args["printer"]
     result["hms_count"] = len(raw.get("hms_errors") or [])
-    result["attention"] = attention(raw)
+    result["attention"] = attention(raw, args["printer"])
     if DB is not None:
         result["awaiting_plate_clear"] = plate_clear_pending(args["printer"])
     # Material and colour only: the raw tray also carries the spool's RFID uid.
@@ -588,13 +625,23 @@ def tool_hms_diagnose(args):
             "code": item.get("code"),
             "module": item.get("module"),
             "severity": SEVERITY.get(item.get("severity"), "sconosciuta"),
-            "actions": item.get("actions") or [],
+            "actions": item.get("actions") or fault_actions(raw, args["printer"]),
             "description": item.get("description"),
             "handling": hms_handling(item),
+            "needs_person": hms_handling(item) == "persona",
         }
         for item in raw.get("hms_errors") or []
     ]
     return as_text({"printer": args["printer"], "connected": raw.get("connected"), "errors": errors})
+
+
+def tool_error_log(_args):
+    if DB is None:
+        return as_text([])
+    keys = ("printer", "code", "description", "first_seen", "last_seen", "count")
+    rows = DB.execute(f"SELECT {', '.join(keys)} FROM error_codes "
+                      "ORDER BY last_seen DESC LIMIT 50").fetchall()
+    return as_text([dict(zip(keys, row)) for row in rows])
 
 
 class LockedDB:
@@ -1813,7 +1860,7 @@ def tool_printer_info(args):
         "free": reason is None,
         "not_free_reason": reason,
         "awaiting_plate_clear": DB is not None and plate_clear_pending(alias),
-        "attention": attention(raw),
+        "attention": attention(raw, alias),
         "plate": plate_state(raw),
         "plate_type": plate_type(alias) if DB is not None else None,
         "choices": {"nozzle_diameters": NOZZLE_DIAMETERS, "nozzle_types": NOZZLE_TYPES, "plate_types": PLATE_TYPES,
@@ -3457,7 +3504,8 @@ TOOLS = {
     "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo.", schema(), False),
     "camera_snapshot": (tool_camera_snapshot, "Foto della camera. Da usare solo se l'utente la chiede esplicitamente.", schema(), False),
     "plate_photo": (tool_plate_photo, "Foto del piatto per decidere se e' libero. Segui le regole nella risposta.", schema(), False),
-    "hms_diagnose": (tool_hms_diagnose, "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza).", schema(), False),
+    "hms_diagnose": (tool_hms_diagnose, "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza). Each error lists the tools that can answer it (resume, ignore, stop): use them only with the user's yes; ignore skips a warning the printer asks about.", schema(), False),
+    "error_log": (tool_error_log, "Every printer error code BFF has seen, newest first (max 50): printer, code, description, first_seen, last_seen, count.", {"type": "object", "properties": {}, "required": []}, False),
     "plate_cleared": (tool_plate_cleared, "Segna il piatto come liberato dopo una stampa finita: solo quando the user lo dice o lo vede dalla foto.", schema(), True),
     "set_light": (tool_set_light, "Accende o spegne la luce della camera.", LIGHT_SWITCH, True),
     "pause": (simple_command("pause"), "Mette in pausa la stampa e verifica lo stato.", schema(**KEY), True),

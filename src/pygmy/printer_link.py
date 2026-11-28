@@ -194,7 +194,7 @@ def hms_text(attr, code):
 
 def fault(module, code, attr, full_code, severity=None, description=None):
     return {"module": module, "code": f"0x{code:x}", "attr": attr, "severity": severity,
-            "description": description or f"HMS error {full_code}"}
+            "full_code": full_code, "description": description or f"HMS error {full_code}"}
 
 
 # What the printer only shows as a code, in the person's words. Unknown codes keep the raw text.
@@ -207,9 +207,25 @@ HMS_TEXT = {
                            "is clean and undamaged",
 }
 
+CATALOGUE_PATH = Path(__file__).parent / "data" / "bambu_errors.json"
+_CATALOGUE = (None, {})
+
+
+def error_catalogue():
+    """Bambu's public error catalogue, read once; a missing or broken file just means no extra text."""
+    global _CATALOGUE
+    if _CATALOGUE[0] != CATALOGUE_PATH:
+        try:
+            data = json.loads(CATALOGUE_PATH.read_text())
+            _CATALOGUE = (CATALOGUE_PATH, data if isinstance(data, dict) else {})
+        except (OSError, ValueError):
+            _CATALOGUE = (CATALOGUE_PATH, {})
+    return _CATALOGUE[1]
+
 
 def decode_faults(raw):
     faults, seen = [], set()
+    catalogue = error_catalogue()
     hms = raw.get("hms")
     for item in hms if isinstance(hms, list) else []:
         attr, code = as_int(item.get("attr")) or 0, as_int(item.get("code")) or 0
@@ -218,16 +234,18 @@ def decode_faults(raw):
             continue
         seen.add((group, code & 0xFFFF))
         shown = hms_text(attr, code)
-        described = HMS_TEXT.get(shown)
+        described = HMS_TEXT.get(shown) or (catalogue.get("hms") or {}).get(f"{attr:08X}{code:08X}")
         faults.append(fault((attr >> 24) & 0xFF, code, attr, f"{attr:08X}{code:08X}", (code >> 16) & 0xFFFF,
-                            f"{described} (HMS {shown})" if described else f"HMS error {shown}"))
+                            f"{described} (HMS {shown})" if described else
+                            f"Unknown printer warning (HMS {shown}): see the printer screen for what it asks"))
     print_error = as_int(raw.get("print_error")) or 0
     group, error = (print_error >> 16) & 0xFFFF, print_error & 0xFFFF
     if error >= FIRST_REAL_ERROR and (group, error) not in USER_ACTION_CODES and (group, error) not in seen:
-        described = PRINT_ERRORS.get(print_error)
+        described = PRINT_ERRORS.get(print_error) or (catalogue.get("error") or {}).get(f"{print_error:08X}")
         faults.append(fault(group >> 8, error, print_error, f"{print_error:08X}",
                             description=f"{described} (print_error 0x{print_error:08X})" if described
-                            else f"print_error 0x{print_error:08X}"))
+                            else f"Unknown printer error (print_error 0x{print_error:08X}): "
+                                 "see the printer screen for what it asks"))
     return faults
 
 

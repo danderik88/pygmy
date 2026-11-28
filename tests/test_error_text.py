@@ -29,7 +29,8 @@ class ErrorText(unittest.TestCase):
         self.assertIn("Build plate marker", server.attention({"hms_errors": [e]})[0]["description"])
 
     def test_unknown_print_error_keeps_the_code(self):
-        self.assertEqual(errors(print_error=0x0500C010)[0]["description"], "print_error 0x0500C010")
+        self.assertEqual(errors(print_error=0x0500FFFF)[0]["description"],
+                         "Unknown printer error (print_error 0x0500FFFF): see the printer screen for what it asks")
 
     def test_known_hms_says_what_it_is(self):
         e = errors(hms=[{"attr": 0x0C000300, "code": 0x0002000C}])[0]

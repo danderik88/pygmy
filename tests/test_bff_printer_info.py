@@ -75,7 +75,7 @@ class PrinterInfoTest(unittest.TestCase):
         reply = Printer({"state": "RUNNING", "hms_errors": [{"module": 3, "code": "0x1", "description": "Z"}]}).info()
         self.assertFalse(reply["free"])
         self.assertIn("RUNNING", reply["not_free_reason"])
-        self.assertEqual(reply["attention"], [{"handling": "sicurezza", "description": "Z"}])
+        self.assertEqual(reply["attention"], [{"handling": "sicurezza", "description": "Z", "actions": []}])
 
     def test_ams_is_flagged_because_it_is_not_handled(self):
         self.assertTrue(Printer({"ams": [{"id": 0}]}).info()["ams_present"])

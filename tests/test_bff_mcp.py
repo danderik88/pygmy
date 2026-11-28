@@ -101,7 +101,7 @@ class McpTest(unittest.TestCase):
     def test_only_read_tools_are_listed(self):
         _, data = self.post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         names = {tool["name"] for tool in json.loads(data)["result"]["tools"]}
-        self.assertEqual(names, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "ready_files", "print_requests", "queue_list"})
+        self.assertEqual(names, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log", "ready_files", "print_requests", "queue_list"})
 
     def test_status_is_allowlisted(self):
         data, result = self.call("status")
@@ -116,7 +116,7 @@ class McpTest(unittest.TestCase):
     def test_hms_is_allowlisted(self):
         data, result = self.call("hms_diagnose")
         error = json.loads(result["content"][0]["text"])["errors"][0]
-        self.assertEqual(error, {"code": "0300_0001", "module": 3, "severity": "avviso (stampa in pausa)", "actions": ["CHECK"], "description": "Z axis homing failed", "handling": "sicurezza"})
+        self.assertEqual(error, {"code": "0300_0001", "module": 3, "severity": "avviso (stampa in pausa)", "actions": ["CHECK"], "description": "Z axis homing failed", "handling": "sicurezza", "needs_person": False})
         self.assert_redacted(data)
 
     def test_hms_handling_defaults_to_safety(self):

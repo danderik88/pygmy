@@ -145,8 +145,9 @@ class Hms(unittest.TestCase):
 
     def test_description_is_the_code_the_printer_shows(self):
         self.assertEqual(self.errors(hms=[{"attr": 0x03000D00, "code": 0x00010001}])[0]["description"],
-                         "HMS error 0300-0D00-0001-0001")
-        self.assertEqual(self.errors(print_error=0x0500C010)[0]["description"], "print_error 0x0500C010")
+                         "Unknown printer warning (HMS 0300-0D00-0001-0001): see the printer screen for what it asks")
+        self.assertEqual(self.errors(print_error=0x0500FFFF)[0]["description"],
+                         "Unknown printer error (print_error 0x0500FFFF): see the printer screen for what it asks")
 
 
 class AmsModelFromInfo(unittest.TestCase):
