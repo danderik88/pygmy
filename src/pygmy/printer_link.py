@@ -169,9 +169,9 @@ def with_sequence(payload):
 
 def build_command(action, heater=None, target=None, on=None, light=None, print_error=0, job_id="", **_unused):
     """Payloads as the A1 accepts them."""
-    if action == "resume" and as_int(print_error):
+    if action in ("resume", "ignore") and as_int(print_error):
         # A paused print_error popup only leaves with the error it answers and its job, as the slicer sends it.
-        return {"print": {"command": "resume", "err": f"{as_int(print_error):08X}", "param": "reserve",
+        return {"print": {"command": action, "err": f"{as_int(print_error):08X}", "param": "reserve",
                           "job_id": str(job_id or ""), "sequence_id": "0"}}
     if action in ("pause", "resume", "stop"):
         return {"print": {"command": action, "sequence_id": "0"}}
@@ -468,7 +468,7 @@ class PrinterLink:
         return self.client.publish(self.request_topic, json.dumps(payload)).rc == 0
 
     def command(self, action, **params):
-        if action == "resume":
+        if action in ("resume", "ignore"):
             with self.lock:
                 params.setdefault("print_error", self.raw.get("print_error"))
                 params.setdefault("job_id", self.raw.get("job_id"))

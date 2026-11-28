@@ -36,7 +36,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))  # Sibling modules, on the CT and in tests.
-from printer_link import PUSHALL, PrinterLink, check_fingerprint, supports_flow_cali, with_sequence  # noqa: E402
+from printer_link import PUSHALL, PrinterLink, as_int, check_fingerprint, supports_flow_cali, with_sequence  # noqa: E402
 from moonraker_link import MoonrakerLink, SPEED_PERCENT  # noqa: E402
 import camera  # noqa: E402
 import spaghetti  # noqa: E402
@@ -111,6 +111,7 @@ NO_FILAMENT_TRAY = 255
 ACTIONS = {
     "pause": {"from": ("RUNNING",), "to": ("PAUSE",)},
     "resume": {"from": ("PAUSE",), "to": ("RUNNING",)},
+    "ignore": {"from": ("PAUSE",), "to": ("RUNNING",)},
     "stop": {"from": ("RUNNING", "PAUSE", "PREPARE"), "to": ("FAILED", "IDLE", "FINISH")},
     "temperature": {"from": None, "to": None},
     "start": {"from": ("IDLE", "FINISH", "FAILED"), "to": ("PREPARE", "RUNNING")},
@@ -968,6 +969,9 @@ def execute(alias, action, params, key, token=None):
         raw = read_status(alias)
         if action == "resume" and raw.get("resume_blocked"):
             raise ToolError("Pause expired: Klipper turned off the motors and heaters, this print can't be resumed. Cancel it.")
+        if action == "ignore" and (isinstance(link_of(alias), MoonrakerLink)
+                                   or raw.get("state") != "PAUSE" or not as_int(raw.get("print_error"))):
+            raise ToolError("Nothing to ignore: the printer is not paused on an error")
         reason = blocked_reason(action, raw)
         if reason:
             with DB:
@@ -1019,6 +1023,12 @@ def simple_command(action):
         require_support(args["printer"], action)
         return command_reply(execute(args["printer"], action, {}, args.get("idempotency_key")))
     return run
+
+
+def tool_ignore(args):
+    """Bambu only, checked in execute: no profile can enable it on Klipper."""
+    printer_id(args)
+    return command_reply(execute(args["printer"], "ignore", {}, args.get("idempotency_key")))
 
 
 def tool_prepare_stop(args):
@@ -3452,6 +3462,7 @@ TOOLS = {
     "set_light": (tool_set_light, "Accende o spegne la luce della camera.", LIGHT_SWITCH, True),
     "pause": (simple_command("pause"), "Mette in pausa la stampa e verifica lo stato.", schema(**KEY), True),
     "resume": (simple_command("resume"), "Riprende una stampa in pausa e verifica lo stato.", schema(**KEY), True),
+    "ignore": (tool_ignore, "Ignores the warning the print is paused on (e.g. build plate not detected) and lets the print continue, like Resume.", schema(**KEY), True),
     "prepare_stop": (tool_prepare_stop, "Prepara lo stop, irreversibile." + CONFIRM_RULE, schema(), True),
     "confirm_stop": (tool_confirm_stop, "Esegue lo stop preparato, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
     "set_temperature": (tool_set_temperature, "Imposta una temperatura entro la soglia del profilo.", schema(**TEMP, **KEY), True),
