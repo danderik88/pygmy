@@ -63,8 +63,10 @@ class IgnorePopup(unittest.TestCase):
         self.assertEqual(result["outcome"], "confirmed")
         self.assertEqual(self.link.sent, ["ignore"])
 
-    def test_app_shows_the_button(self):
-        self.assertIn("Ignore warning and continue", (ROOT / "src" / "pygmy" / "app.html").read_text())
+    def test_app_shows_the_button_in_the_alert_box(self):
+        app = (ROOT / "src" / "pygmy" / "app.html").read_text()
+        self.assertIn('<button class="btn" data-al="ignore">Ignore warning</button>', app)
+        self.assertNotIn("Ignore warning and continue", app)
 
 
 if __name__ == "__main__":

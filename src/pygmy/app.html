@@ -227,7 +227,6 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <div class="sub"><span id="layer"></span><span id="eta"></span></div>
     <div class="acts">
       <button class="btn" id="pause" disabled>Pause</button>
-      <button class="btn" id="ignore" hidden>Ignore warning and continue</button>
       <button class="btn stop" id="stop" disabled>Stop…</button>
     </div>
     <p class="note" id="pausenote" hidden></p>
@@ -727,7 +726,11 @@ function render(s) {
   $("hms").textContent = s.hms_count ? s.hms_count : "None";
   // Errors from the printer, plus a spaghetti alarm; each one can be dismissed when it is a false positive.
   const att = (s.attention || []).map(a => a.description).filter(Boolean), sp = (s.spaghetti || {}).verdict;
-  const ah = (att.length ? `<p>${esc(att.join(" · "))}</p><div class="aacts"><button class="btn" data-al="clear">Dismiss</button></div>` : "")
+  // A warning the pause stopped on can be ignored (the print continues); anything else is only dismissed.
+  const ignoring = s.state === "PAUSE" && s.print_error;
+  const ah = (att.length ? `<p>${esc(att.join(" · "))}</p><div class="aacts">${ignoring
+    ? `<button class="btn" data-al="ignore">Ignore warning</button>`
+    : `<button class="btn" data-al="clear">Dismiss</button>`}</div>` : "")
     + (["warning", "failure"].includes(sp) ? `<p>🍝 Possible spaghetti${sp === "failure" ? ", likely failed" : ""}: check the camera.</p>
       <div class="aacts"><button class="btn" data-al="nospag">Not spaghetti</button>${s.state === "RUNNING" ? `<button class="btn" data-al="pause">Pause</button>` : ""}</div>` : "");
   $("alert").hidden = !ah;
@@ -750,9 +753,6 @@ function render(s) {
   $("pause").textContent = s.state === "PAUSE" ? "Resume" : "Pause";
   $("pause").disabled = busy || !s.connected || !["RUNNING", "PAUSE"].includes(s.state)
     || (s.state === "PAUSE" && !!s.resume_blocked);
-  // Ignore answers a print_error popup the pause stopped on: the same path as Resume, with the printer's own warning.
-  $("ignore").hidden = !(s.state === "PAUSE" && s.print_error);
-  $("ignore").disabled = busy || !s.connected;
   // Past Klipper's idle_timeout the motors are off: RESUME would reheat and then fail to home.
   const pnote = s.resume_blocked ? "Pause expired: motors and heaters are off. This print can't be resumed."
     : typeof s.pause_left_s === "number"
@@ -930,7 +930,6 @@ $("light").onclick = async () => {
 $("pause").onclick = () => last.state === "PAUSE"
   ? act(() => rpc("resume", { idempotency_key: key() }), "Resumed")
   : act(() => rpc("pause", { idempotency_key: key() }), "Paused");
-$("ignore").onclick = () => act(() => rpc("ignore", { idempotency_key: key() }), "Ignoring the warning");
 // Two-step commands: Pygmy's prepare gives a summary (and a plate photo), the tap on Yes is the confirmation.
 function ask(title, r, yes, danger, then) {
   $("ctitle").textContent = title; $("csum").textContent = r.text || ""; // r.summary is Pygmy's Italian text for agents
@@ -2749,8 +2748,10 @@ $("platefree").onclick = () => act(() => rpc("plate_cleared", {}), "Plate marked
 $("alert").onclick = e => {
   const b = e.target.closest("[data-al]"); if (!b) return;
   const go = { clear: () => rpc("clear_errors", { idempotency_key: key() }), nospag: () => rpc("dismiss_spaghetti", {}),
-               pause: () => rpc("pause", { idempotency_key: key() }) }[b.dataset.al];
-  act(go, { clear: "Dismissed", nospag: "Alarm off for this print", pause: "Pausing" }[b.dataset.al]);
+               pause: () => rpc("pause", { idempotency_key: key() }),
+               ignore: () => rpc("ignore", { idempotency_key: key() }) }[b.dataset.al];
+  act(go, { clear: "Dismissed", nospag: "Alarm off for this print", pause: "Pausing",
+            ignore: "Ignoring the warning" }[b.dataset.al]);
 };
 const renderAmsBase = render;
 render = s => { renderAmsBase(s); try { paintAms(s); } catch (e) {} };

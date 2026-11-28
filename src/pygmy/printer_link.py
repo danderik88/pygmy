@@ -197,6 +197,17 @@ def fault(module, code, attr, full_code, severity=None, description=None):
             "description": description or f"HMS error {full_code}"}
 
 
+# What the printer only shows as a code, in the person's words. Unknown codes keep the raw text.
+PRINT_ERRORS = {
+    0x05008062: "Build plate marker (QR code) not detected: check the plate is seated on the bed pins "
+                "and the marker in its corner is clean and undamaged",
+}
+HMS_TEXT = {
+    "0C00-0300-0002-000C": "Build plate marker not detected: check the plate is seated and the marker "
+                           "is clean and undamaged",
+}
+
+
 def decode_faults(raw):
     faults, seen = [], set()
     hms = raw.get("hms")
@@ -206,13 +217,17 @@ def decode_faults(raw):
         if code < FIRST_REAL_ERROR or (group, code & 0xFFFF) in USER_ACTION_CODES:
             continue
         seen.add((group, code & 0xFFFF))
+        shown = hms_text(attr, code)
+        described = HMS_TEXT.get(shown)
         faults.append(fault((attr >> 24) & 0xFF, code, attr, f"{attr:08X}{code:08X}", (code >> 16) & 0xFFFF,
-                            f"HMS error {hms_text(attr, code)}"))
+                            f"{described} (HMS {shown})" if described else f"HMS error {shown}"))
     print_error = as_int(raw.get("print_error")) or 0
     group, error = (print_error >> 16) & 0xFFFF, print_error & 0xFFFF
     if error >= FIRST_REAL_ERROR and (group, error) not in USER_ACTION_CODES and (group, error) not in seen:
+        described = PRINT_ERRORS.get(print_error)
         faults.append(fault(group >> 8, error, print_error, f"{print_error:08X}",
-                            description=f"print_error 0x{print_error:08X}"))
+                            description=f"{described} (print_error 0x{print_error:08X})" if described
+                            else f"print_error 0x{print_error:08X}"))
     return faults
 
 
