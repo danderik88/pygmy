@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="brand/pygmy-logo-dark.svg">
+    <img src="brand/pygmy-logo-light.svg" alt="Pygmy" width="200">
+  </picture>
+</p>
+
 <h1 align="center">Pygmy</h1>
 
 <p align="center">

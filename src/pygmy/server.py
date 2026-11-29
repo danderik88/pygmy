@@ -81,8 +81,7 @@ APP_PAGE = Path(__file__).with_name("app.html")
 STATIC = {"/sw.js": ("text/javascript; charset=utf-8", "sw.js"),
           "/manifest.json": ("application/manifest+json", "manifest.json"),
           "/icon-192.png": ("image/png", "icon-192.png"),
-          "/icon-512.png": ("image/png", "icon-512.png"),
-          "/icon-mono.png": ("image/png", "icon-mono.png")}
+          "/icon-512.png": ("image/png", "icon-512.png")}
 POLL_S = 0.25
 DEFAULT_TIMEOUT_S = 15
 UNKNOWN = "esito non osservato: usa recheck, nessun reinvio automatico"
