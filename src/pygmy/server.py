@@ -2,7 +2,7 @@
 """MCP server for Bambu printers on the LAN: JSON-RPC over HTTP, stdlib only.
 
 Results are built from allowlisted fields, so serial, IP and tokens cannot leak.
-Commands exist only with BFF_MCP_CONTROL=1. Each one has a state precondition and
+Commands exist only with PYGMY_MCP_CONTROL=1. Each one has a state precondition and
 an observed outcome; an unclear outcome locks the printer until `recheck`.
 """
 # ponytail: no MCP SDK, these tools need neither SSE nor sessions; adopt it if streaming is ever needed.
@@ -28,10 +28,6 @@ import urllib.request
 import zipfile
 import zlib
 
-# ponytail: users write PYGMY_*, the code still reads BFF_*; rename inside when convenient.
-for _k, _v in list(os.environ.items()):
-    if _k.startswith("PYGMY_"):
-        os.environ.setdefault("BFF_" + _k[len("PYGMY_"):], _v)
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -61,7 +57,7 @@ CFG = {}
 def env_public_url(env=None):
     """The secure https address tailscale.sh publishes, or empty: the app offers a one-tap switch to it."""
     env = os.environ if env is None else env
-    return (env.get("BFF_PUBLIC_URL") or env.get("PYGMY_PUBLIC_URL") or "").strip().rstrip("/")
+    return (env.get("PYGMY_PUBLIC_URL") or "").strip().rstrip("/")
 
 
 LINKS = {}
@@ -169,7 +165,7 @@ ENDED, STARTED = ("FINISH", "FAILED"), ("PREPARE", "RUNNING")
 
 
 def track_plate(alias, state):
-    """BFF owns "plate to clear": on when a print ends, off when the next one starts or someone clears it.
+    """Pygmy owns "plate to clear": on when a print ends, off when the next one starts or someone clears it.
 
     The printer does not report it. A restart forgets the previous state, so no edge is invented after one.
     """
@@ -209,7 +205,7 @@ WATCHES = {}
 
 
 def _switch_on(alias, key):
-    """A per-printer BFF switch kept in settings; on unless the user switched it off in the app."""
+    """A per-printer Pygmy switch kept in settings; on unless the user switched it off in the app."""
     try:
         row = DB.execute("SELECT value FROM settings WHERE printer=? AND key=?", (alias, key)).fetchone()
     except (AttributeError, sqlite3.Error):  # no database (status read in tests): the switch stays on
@@ -218,13 +214,13 @@ def _switch_on(alias, key):
 
 
 def spaghetti_watch_on(alias):
-    """BFF's own spaghetti alarm (Obico), per printer; on unless the user switched it off in the app."""
-    return _switch_on(alias, "bff_spaghetti")
+    """Pygmy's own spaghetti alarm (Obico), per printer; on unless the user switched it off in the app."""
+    return _switch_on(alias, "pygmy_spaghetti")
 
 
 def spaghetti_pause_on(alias):
     """Pause the print when the alarm turns to failure, per printer; on by default."""
-    return _switch_on(alias, "bff_spaghetti_pause")
+    return _switch_on(alias, "pygmy_spaghetti_pause")
 
 
 FLOW_CALI_MODES = ("auto", "on", "off")
@@ -233,7 +229,7 @@ FLOW_CALI_MODES = ("auto", "on", "off")
 def flow_cali(alias):
     """Flow Dynamics Calibration at print start; on unless the user chose otherwise in the app."""
     try:
-        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='bff_flow_cali'", (alias,)).fetchone()
+        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='pygmy_flow_cali'", (alias,)).fetchone()
     except (AttributeError, sqlite3.Error):  # no database (status read in tests): the default applies
         return "on"
     return row[0] if row and row[0] in FLOW_CALI_MODES else "on"
@@ -298,7 +294,7 @@ def test_frame(alias):
 
 
 def watch_spaghetti():
-    """During prints, ask Obico about the latest frame every BFF_OBICO_INTERVAL_S. Report, and pause
+    """During prints, ask Obico about the latest frame every PYGMY_OBICO_INTERVAL_S. Report, and pause
     on a failure when the printer's Pause on spaghetti option is on. Never resume."""
     def state_of(alias):
         return str(link_of(alias).snapshot().get("state") or "").upper()
@@ -429,10 +425,10 @@ def status_dict(args):
     if units:
         result["ams_units"] = units
     result["spaghetti_engine"] = SPAGHETTI_RUNNING
-    result["options"] = {**(result.get("options") or {}), "bff_spaghetti": spaghetti_watch_on(args["printer"]),
-                         "bff_spaghetti_pause": spaghetti_pause_on(args["printer"])}
+    result["options"] = {**(result.get("options") or {}), "pygmy_spaghetti": spaghetti_watch_on(args["printer"]),
+                         "pygmy_spaghetti_pause": spaghetti_pause_on(args["printer"])}
     if flow_cali_shown(args["printer"], raw):
-        result["options"]["bff_flow_cali"] = flow_cali(args["printer"])
+        result["options"]["pygmy_flow_cali"] = flow_cali(args["printer"])
     for key, val in raw.items():  # Klipper runout sensors: a switch in Options, filament in or out beside it
         kind, _, name = key.partition(" ")
         if kind in ("filament_switch_sensor", "filament_motion_sensor") and isinstance(val, dict) and "enabled" in val:
@@ -522,8 +518,8 @@ def tested_model(alias):
     # Klipper refuses unhomed and out-of-range moves itself, from printer.cfg: nothing to map by hand.
     if code in onboard.TESTED_MODELS or envelope_name_of(alias) == "KLIPPER":
         return True
-    # BFF_EXPERT_MODELS lets a tester unlock Expert mode on a model whose safe area is being mapped.
-    expert = os.environ.get("BFF_EXPERT_MODELS") or ""
+    # PYGMY_EXPERT_MODELS lets a tester unlock Expert mode on a model whose safe area is being mapped.
+    expert = os.environ.get("PYGMY_EXPERT_MODELS") or ""
     return code in {entry.strip() for entry in expert.split(",") if entry.strip()}
 
 
@@ -584,7 +580,7 @@ def plate_rules(pid):
     return PLATE_RULES["P1"] if envelope_of(alias) is ENVELOPES["P1"] else PLATE_RULES["A1"]
 
 
-# Set per request: the phone app sends X-BFF-App: 1. Its user watches the live camera, so axes prepares skip
+# Set per request: the phone app sends X-Pygmy-App: 1. Its user watches the live camera, so axes prepares skip
 # the plate photo there; agent clients (Claude CLI) do not send the header and keep it.
 APP_CALL = threading.local()
 # Host header of the request being served, so camera_urls can build a URL without extra config.
@@ -962,11 +958,11 @@ def send_command(key, alias, action, params, raw):
         return
     row = DB.execute("SELECT u.name FROM uploads u WHERE file_id=?", (params["file_id"],)).fetchone()
     if row is None:
-        raise ftps.UploadError("file non più presente in BFF: ricaricalo")
+        raise ftps.UploadError("file non più presente in Pygmy: ricaricalo")
     try:
         data = library.read(params["file_id"])
     except FileNotFoundError:
-        raise ftps.UploadError("file non più presente in BFF: ricaricalo") from None
+        raise ftps.UploadError("file non più presente in Pygmy: ricaricalo") from None
     link = link_of(alias)
     if isinstance(link, MoonrakerLink):  # Klipper: plain G-code over HTTP, no AMS, no FTPS
         return start_klipper(link, row[0], data)
@@ -1536,7 +1532,7 @@ def slot_filament(alias, raw, slot):
 
 
 def tool_list_printers(_args):
-    """The printers BFF manages, for the app's picker: aliases, display names, models. No access codes."""
+    """The printers Pygmy manages, for the app's picker: aliases, display names, models. No access codes."""
     names, models = app_names_models()
     try:
         store = onboard.load_store(store_path())
@@ -1676,7 +1672,7 @@ def apply_default_process(printer, user, choices):
 def default_process_of(alias):
     """The print profile Standard uses on this printer, or None (also without a database, as in status tests)."""
     try:
-        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='bff_default_process'", (alias,)).fetchone()
+        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='pygmy_default_process'", (alias,)).fetchone()
     except (AttributeError, sqlite3.Error):
         return None
     return row[0] if row else None
@@ -1838,7 +1834,7 @@ def tool_printer_info(args):
     names, models = app_names_models()
     options = {}
     if flow_cali_shown(alias, raw):
-        options["bff_flow_cali"] = flow_cali(alias)
+        options["pygmy_flow_cali"] = flow_cali(alias)
     return as_text({
         "printer": alias,
         "available_printers": sorted(CFG["printers"]),
@@ -1953,7 +1949,7 @@ ENVELOPES = {
             "first": {"x": 90, "y": 90, "z": 10}},
 }
 MODEL_ENVELOPE = {"N2S": "A1", "N1": "A1M", "C11": "P1", "C12": "P1"}
-# Envelopes whose home_flag bits (X, Y, Z) are verified: there homed comes from the printer, not from BFF.
+# Envelopes whose home_flag bits (X, Y, Z) are verified: there homed comes from the printer, not from Pygmy.
 HOME_FLAG_ENVELOPES = {"P1"}
 MOTION_BLOCKED = ("RUNNING", "PAUSE", "PREPARE", "SLICING")
 HOME_GCODE = {"xy": "G28 X", "all": "G28"}
@@ -2083,7 +2079,7 @@ def plan_move(state, args, confirmed, env=None, plate=False):
     if not target:
         raise ToolError("Indica almeno un asse: x, y o z")
     if target.get("z", 1) < 1:
-        raise ToolError("Z sotto 1 mm: BFF non scende così vicino al piatto")
+        raise ToolError("Z sotto 1 mm: Pygmy non scende così vicino al piatto")
     pos = state["pos"]
     if None in pos.values() and len(target) < 3:
         raise ToolError("Posizione non nota: il primo movimento dopo l'azzeramento deve dare x, y e z")
@@ -2422,7 +2418,7 @@ def tool_set_print_option(args):
         if not link.gcode(f"SET_FILAMENT_SENSOR SENSOR={name} ENABLE={1 if enabled else 0}"):
             raise ToolError("The printer did not take the command")
         return as_text({"printer": args["printer"], "option": option, "enabled": enabled, "outcome": "sent"})
-    if option == "bff_flow_cali":  # BFF's own print-start setting
+    if option == "pygmy_flow_cali":  # Pygmy's own print-start setting
         printer_id(args)
         mode = args.get("mode")
         if mode not in FLOW_CALI_MODES:
@@ -2430,7 +2426,7 @@ def tool_set_print_option(args):
         with DB:
             DB.execute("INSERT OR REPLACE INTO settings VALUES (?, ?, ?)", (args["printer"], option, mode))
         return as_text({"printer": args["printer"], "option": option, "mode": mode, "outcome": "saved"})
-    if option == "bff_default_process":  # the print profile "Standard" uses on this printer; "" = the built-in one
+    if option == "pygmy_default_process":  # the print profile "Standard" uses on this printer; "" = the built-in one
         printer_id(args)
         process = args.get("process") or ""
         if not isinstance(process, str) or len(process) > 200:
@@ -2441,7 +2437,7 @@ def tool_set_print_option(args):
             else:
                 DB.execute("DELETE FROM settings WHERE printer=? AND key=?", (args["printer"], option))
         return as_text({"printer": args["printer"], "option": option, "process": process, "outcome": "saved"})
-    if option in ("bff_spaghetti", "bff_spaghetti_pause") and type(enabled) is bool:  # BFF's own switches
+    if option in ("pygmy_spaghetti", "pygmy_spaghetti_pause") and type(enabled) is bool:  # Pygmy's own switches
         printer_id(args)
         with DB:
             DB.execute("INSERT OR REPLACE INTO settings VALUES (?, ?, ?)",
@@ -2612,8 +2608,8 @@ SPOOL_PROFILES = {
     "GFB61": ("PolyLite ASA", "ASA", 240, 270),
 }
 VENDORS = {"PolyTerra": "Polymaker", "PolyLite": "Polymaker"}  # Product line -> vendor; otherwise the first word is the vendor.
-# The full Orca catalog is generated on a Mac by tools/filament_catalog.py (BFF has no OrcaSlicer) and shipped as
-# profiles/filaments.json. Without it the hand-written list above is used, so BFF keeps working.
+# The full Orca catalog is generated on a Mac by tools/filament_catalog.py (Pygmy has no OrcaSlicer) and shipped as
+# profiles/filaments.json. Without it the hand-written list above is used, so Pygmy keeps working.
 _CATALOG = {}
 
 
@@ -2678,7 +2674,7 @@ def spool_profiles(alias):
             for e in spool_entries(alias) if e.get("models") == "all" or model in (e.get("models") or [])]
 
 
-# Orca's curr_bed_type names, so Orca-Cad slices for the plate on the bed. The A1 does not store it: BFF does.
+# Orca's curr_bed_type names, so Orca-Cad slices for the plate on the bed. The A1 does not store it: Pygmy does.
 PLATE_TYPES = ("Textured PEI Plate", "High Temp Plate", "Cool Plate", "Supertack Plate", "Engineering Plate", "Textured Cool Plate")
 # Free model sites Orca-Cad can download from: the host decides the source.
 SOURCE_URL = re.compile(r"https://(www\.)?(makerworld|printables|thingiverse)\.com/[\w./?=&%#~+:-]{1,400}")
@@ -2731,7 +2727,7 @@ def tool_set_spool(args):
     if slot is not None:
         direct["slot"] = slot
     if slot is None and isinstance(LINKS.get(args.get("printer")), MoonrakerLink):
-        # Klipper has no tray to write: BFF keeps the external spool for status, slicing and the app.
+        # Klipper has no tray to write: Pygmy keeps the external spool for status, slicing and the app.
         with DB:
             DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'spool', ?)",
                        (args["printer"], json.dumps({"profile_id": profile, "color": color,
@@ -2906,7 +2902,7 @@ def tool_queue_list(args):
     keys = ("id", "file_id", "name", "time_s", "weight_g", "filament", "plate", "created")
     jobs = [dict(zip(keys, row)) for row in rows if library.exists(row[1])]
     gone = [row[0] for row in rows if not library.exists(row[1])]
-    if gone:  # a file removed outside BFF: its entries go, so prune and the queue stay honest
+    if gone:  # a file removed outside Pygmy: its entries go, so prune and the queue stay honest
         with DB:
             DB.execute(f"DELETE FROM queue WHERE id IN ({','.join('?' * len(gone))})", gone)
     return as_text({"jobs": jobs})
@@ -3398,7 +3394,7 @@ def tool_print_requests(args):
             plates = args.get("file_ids", [args["file_id"]] if args.get("file_id") is not None else None)
             if not (isinstance(plates, list) and 1 <= len(plates) <= 20 and all(type(f) is int for f in plates)
                     and all(DB.execute("SELECT 1 FROM uploads WHERE file_id=?", (f,)).fetchone() for f in plates)):
-                raise ToolError("ready richiede file_id o file_ids: da 1 a 20 file caricati su BFF, in ordine di piatto")
+                raise ToolError("ready richiede file_id o file_ids: da 1 a 20 file caricati su Pygmy, in ordine di piatto")
         if status == "started":  # Multi-plate request: the next plate becomes the one on offer.
             row = DB.execute("SELECT plates, next_plate FROM print_requests WHERE id=? AND printer=? AND status='ready'",
                              (rid, printer)).fetchone()
@@ -3441,7 +3437,7 @@ def tool_prepare_gcode(args):
         raise ToolError("gcode troppo lungo: massimo 2000 caratteri")
     with COMMAND_LOCK:
         direct_ready("prepare_gcode", alias, parked)
-        summary = f"Invio del G-code grezzo a {alias}: '{gcode}'. BFF non controlla i limiti del G-code grezzo."
+        summary = f"Invio del G-code grezzo a {alias}: '{gcode}'. Pygmy non controlla i limiti del G-code grezzo."
         jpeg, photo = plate_shot(pid)
         return [image_content(jpeg)] + issue_token(alias, "gcode", {"gcode": gcode}, summary, **photo)
 
@@ -3477,7 +3473,7 @@ LIGHT_SWITCH = {"type": "object", "properties": {
     "required": ["printer", "on"], "additionalProperties": False}
 TOKEN = {"token": {"type": "string", "description": "confirm_token restituito dal prepare"}}
 TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
-FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script bff-upload.sh"}}
+FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script pygmy-upload.sh"}}
 SLOT = {"slot": {"type": "string", "description": "optional AMS slot to use, e.g. A2, B1, HT or external; default: the tray matching the file's material and nearest colour"}}
 CONFIRM_RULE = " Mostra il riepilogo all'utente e chiama il confirm solo dopo il suo si' esplicito."
 HOME_AXES = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X (Z fermo), all = G28 (Z tasta il piatto)"}}
@@ -3499,13 +3495,13 @@ def optional_axes(**extra):
 
 TOOLS = {
     "status": (tool_status, "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo.", schema(), False),
-    "list_printers": (tool_list_printers, "Elenco delle stampanti gestite da BFF: alias, nome e modello. Nessun access code.", {"type": "object", "properties": {}, "required": []}, False),
+    "list_printers": (tool_list_printers, "Elenco delle stampanti gestite da Pygmy: alias, nome e modello. Nessun access code.", {"type": "object", "properties": {}, "required": []}, False),
     "orca_cloud": (tool_orca_cloud, "Account Orca Cloud, uno solo per tutte le stampanti: stato e accesso con Google, Apple, GitHub o email. Fornisce filamenti e processi; la macchina resta quella della stampante. Azioni: status, login, login_paste, login_done, logout.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Ignorato: l'account e' globale"}, "action": {"type": "string", "enum": ["status", "login", "login_paste", "login_done", "logout"]}, "provider": {"type": "string", "enum": ["google", "apple", "github", "email"]}, "email": {"type": "string"}, "password": {"type": "string"}, "url": {"type": "string", "description": "Indirizzo incollato dall'utente dopo l'accesso nel browser"}}, "required": [], "additionalProperties": False}, True),
     "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo.", schema(), False),
     "camera_snapshot": (tool_camera_snapshot, "Foto della camera. Da usare solo se l'utente la chiede esplicitamente.", schema(), False),
     "plate_photo": (tool_plate_photo, "Foto del piatto per decidere se e' libero. Segui le regole nella risposta.", schema(), False),
     "hms_diagnose": (tool_hms_diagnose, "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza). Each error lists the tools that can answer it (resume, ignore, stop): use them only with the user's yes; ignore skips a warning the printer asks about.", schema(), False),
-    "error_log": (tool_error_log, "Every printer error code BFF has seen, newest first (max 50): printer, code, description, first_seen, last_seen, count.", {"type": "object", "properties": {}, "required": []}, False),
+    "error_log": (tool_error_log, "Every printer error code Pygmy has seen, newest first (max 50): printer, code, description, first_seen, last_seen, count.", {"type": "object", "properties": {}, "required": []}, False),
     "plate_cleared": (tool_plate_cleared, "Segna il piatto come liberato dopo una stampa finita: solo quando the user lo dice o lo vede dalla foto.", schema(), True),
     "set_light": (tool_set_light, "Accende o spegne la luce della camera.", LIGHT_SWITCH, True),
     "pause": (simple_command("pause"), "Mette in pausa la stampa e verifica lo stato.", schema(**KEY), True),
@@ -3530,7 +3526,7 @@ TOOLS = {
     "set_print_speed": (tool_set_print_speed, "Imposta la velocita' di stampa da 1 a 4. Solo durante una stampa o in pausa.", schema(level={"type": "integer", "description": "Velocita' 1-4"}, **KEY), True),
     "set_fan": (tool_set_fan, "Imposta la velocita' di una ventola da 0 a 100%.", schema(fan={"type": "string", "enum": ["part", "aux", "chamber"]}, percent={"type": "integer", "description": "0-100"}, **KEY), True),
     "set_detector": (tool_set_detector, "Attiva o disattiva un sensore xcam. Sensibilita' opzionale per l'arresto.", schema(module={"type": "string", "enum": list(DETECTOR_MODULES)}, enabled={"type": "boolean"}, sensitivity={"type": "string", "enum": list(SENSITIVITIES)}, **KEY), True),
-    "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per bff_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'bff_spaghetti', 'bff_spaghetti_pause', 'bff_flow_cali', 'bff_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per bff_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per bff_flow_cali"}, **KEY), True),
+    "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY), True),
     "clear_errors": (tool_clear_errors, "Pulisce gli errori mostrati dalla stampante.", schema(**KEY), True),
     "dismiss_spaghetti": (tool_dismiss_spaghetti, "Falso allarme spaghetti: niente avvisi fino alla fine di questa stampa. Solo su richiesta dell'utente.", schema(), True),
     "prepare_skip_objects": (tool_prepare_skip_objects, "Prepara il salto di oggetti in stampa, irreversibile. Solo durante stampa o pausa." + CONFIRM_RULE, schema(obj_ids={"type": "array", "items": {"type": "integer"}, "description": "Id degli oggetti da saltare"}), True),
@@ -3545,19 +3541,19 @@ TOOLS = {
     "set_spool": (tool_set_spool, "Dichiara un filamento (profilo filamento e colore RRGGBBAA), scritto nella stampante: la bobina esterna (solo a stampante ferma) o lo slot AMS indicato (anche durante la stampa).", optional_props(("profile_id", "color"), profile_id={"type": "string", "description": "Id da printer_info, choices.spool_profiles"}, color={"type": "string", "description": "RRGGBBAA esadecimale maiuscolo"}, slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS da modificare, per esempio A2 o HT1. Senza: la bobina esterna."}, **KEY), True),
     "read_filament": (tool_read_filament, "Rilegge il tag RFID di uno slot AMS (la bobina gira). Mai mentre quell'AMS alimenta la stampa.", schema(slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS, per esempio A1 o HT1"}, **KEY), True),
     "ams_dry": (tool_ams_dry, "Asciuga un AMS 2 Pro o AMS HT (asciugatura con riscaldatore). Mai durante una stampa; l'AMS HT arriva a 85 °C, gli altri a 65 °C.", optional_props(("unit", "action"), unit={"type": "string", "description": "Lettera AMS A-D oppure l'id riportato dalla stampante"}, action={"type": "string", "enum": ["start", "stop"]}, temp={"type": "integer", "description": "Gradi Celsius, 45-65 oppure 45-85 per AMS HT"}, hours={"type": "integer", "description": "Ore di asciugatura, 1-24"}, **KEY), True),
-    "set_plate": (tool_set_plate, "Dichiara il piatto montato (nomi OrcaSlicer). La A1 non lo memorizza: lo tiene BFF e lo riporta in printer_info.", schema(plate={"type": "string", "enum": list(PLATE_TYPES)}), True),
+    "set_plate": (tool_set_plate, "Dichiara il piatto montato (nomi OrcaSlicer). La A1 non lo memorizza: lo tiene Pygmy e lo riporta in printer_info.", schema(plate={"type": "string", "enum": list(PLATE_TYPES)}), True),
     "delete_file": (tool_delete_file, "Elimina un file pronto da stampare.", schema(file_id={"type": "integer"}), True),
     "rename_file": (tool_rename_file, "Rinomina un file pronto da stampare.", schema(file_id={"type": "integer"}, name={"type": "string", "description": "Nuovo nome senza estensione"}), True),
-    "ready_files": (tool_ready_files, "File affettati nella cartella di BFF, i piu recenti prima, pronti per prepare_print_start.", schema(), False),
+    "ready_files": (tool_ready_files, "File affettati nella cartella di Pygmy, i piu recenti prima, pronti per prepare_print_start.", schema(), False),
     "queue_add": (tool_queue_add, "Mette un file in coda per questa stampante. own=true: la voce possiede il file e quando viene rimossa senza altre voci il file viene eliminato.", optional_props(("file_id",), own={"type": "boolean"}), True),
     "queue_remove": (tool_queue_remove, "Rimuove una voce dalla coda. Se own e nessun altro uso del file, elimina anche il file.", schema(id={"type": "integer"}), True),
     "queue_list": (tool_queue_list, "Coda di questa stampante, la piu' vecchia prima.", schema(), False),
-    "request_print": (tool_request_print, "Mette in coda un link MakerWorld per Orca-Cad, che lo scarica e lo affetta. draft=true: BFF scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://makerworld.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
+    "request_print": (tool_request_print, "Mette in coda un link MakerWorld per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://makerworld.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
     "slice_request": (tool_slice_request, "Affetta una richiesta in draft: stampante (anche diversa), uno slot per colore del modello, impostazioni, copie. standard=true ignora choices.", optional_props(("id", "slots"), id={"type": "integer"}, slots={"type": "array", "items": {"type": "string"}, "description": "Uno slot per colore, nell'ordine di facts.colors"}, choices={"type": "object"}, copies={"type": "integer", "minimum": 1, "maximum": 20}, standard={"type": "boolean"}), True),
-    "print_requests": (tool_print_requests, "Richieste MakerWorld aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su BFF, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False}, False),
+    "print_requests": (tool_print_requests, "Richieste MakerWorld aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su Pygmy, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False}, False),
     "reply_request": (tool_reply_request, "Risposta dell'utente a una richiesta blocked (per esempio il codice email MakerWorld): la richiesta torna pending con il campo reply per Orca-Cad.", schema(request_id={"type": "integer"}, reply={"type": "string"}), True),
     "cancel_request": (tool_cancel_request, "Annulla una richiesta MakerWorld aperta.", schema(request_id={"type": "integer"}), True),
-    "prepare_gcode": (tool_prepare_gcode, "Prepara l'invio di G-code grezzo. BFF non controlla i limiti del G-code grezzo." + CONFIRM_RULE, schema(gcode={"type": "string", "description": "G-code da inviare, max 2000 caratteri"}), True),
+    "prepare_gcode": (tool_prepare_gcode, "Prepara l'invio di G-code grezzo. Pygmy non controlla i limiti del G-code grezzo." + CONFIRM_RULE, schema(gcode={"type": "string", "description": "G-code da inviare, max 2000 caratteri"}), True),
     "confirm_gcode": (tool_confirm_gcode, "Invia il G-code preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
 }
 
@@ -3603,7 +3599,7 @@ def dispatch(msg):
         return rpc_result(req_id, {
             "protocolVersion": params.get("protocolVersion", DEFAULT_PROTOCOL),
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "bff-mcp", "version": "0.3.0"},
+            "serverInfo": {"name": "pygmy-mcp", "version": "0.3.0"},
         })
     if method == "ping":
         return rpc_result(req_id, {})
@@ -3867,7 +3863,7 @@ class Handler(BaseHTTPRequestHandler):
             name = (msg.get("params") or {}).get("name") if isinstance(msg.get("params"), dict) else None
             if name != "status":  # The phone page polls status every 2 s.
                 print(f"{machine} tools/call {name if name in TOOLS or name in APP_TOOLS else '?'}", file=sys.stderr, flush=True)
-        APP_CALL.on = self.headers.get("X-BFF-App") == "1"
+        APP_CALL.on = self.headers.get("X-Pygmy-App") == "1"
         REQUEST.host = self.headers.get("Host", "")
         REQUEST.machine = machine
         response = dispatch(msg)
@@ -3897,8 +3893,8 @@ def ha_action(alias, action, value, key):
     if action in ("fan_part", "fan_aux", "fan_chamber"):
         return tool_set_fan({"printer": alias, "fan": action[4:], "percent": value, "idempotency_key": key})
     if action.startswith("opt_") and action[4:] in ("auto_recovery", "sound_enable",
-                                                    "filament_tangle_detect", "bff_spaghetti",
-                                                    "bff_spaghetti_pause"):
+                                                    "filament_tangle_detect", "pygmy_spaghetti",
+                                                    "pygmy_spaghetti_pause"):
         return tool_set_print_option({"printer": alias, "option": action[4:], "enabled": value,
                                       "idempotency_key": key})
     if action == "clear_errors":
@@ -3921,12 +3917,12 @@ def ha_action(alias, action, value, key):
 
 
 def start_ha():
-    """Bridge to HA's broker when BFF_HA_MQTT_HOST is set."""
+    """Bridge to HA's broker when PYGMY_HA_MQTT_HOST is set."""
     env = os.environ
-    if not env.get("BFF_HA_MQTT_HOST"):
+    if not env.get("PYGMY_HA_MQTT_HOST"):
         return
     from ha_mqtt import HaBridge
-    names = parse_pairs(env["BFF_HA_NAMES"]) if env.get("BFF_HA_NAMES") else {}
+    names = parse_pairs(env["PYGMY_HA_NAMES"]) if env.get("PYGMY_HA_NAMES") else {}
     names = {**{alias: entry.get("name") for alias, entry in onboard.load_store(store_path()).items()}, **names}
 
     def snapshot(alias):
@@ -3936,16 +3932,16 @@ def start_ha():
             return None
 
     global HA
-    HA = HaBridge(env["BFF_HA_MQTT_HOST"], int(env.get("BFF_HA_MQTT_PORT", "1883")), env["BFF_HA_MQTT_USER"],
-                  env["BFF_HA_MQTT_PASSWORD"], list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
-                  ha_action, names, env.get("BFF_HA_LANG", "en"), snapshot=snapshot, profile=profile_of,
+    HA = HaBridge(env["PYGMY_HA_MQTT_HOST"], int(env.get("PYGMY_HA_MQTT_PORT", "1883")), env["PYGMY_HA_MQTT_USER"],
+                  env["PYGMY_HA_MQTT_PASSWORD"], list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
+                  ha_action, names, env.get("PYGMY_HA_LANG", "en"), snapshot=snapshot, profile=profile_of,
                   ams_drying=lambda alias: onboard.ams_drying(model_code(alias)))
     HA.start()
 
 
 def tool_devices(name, args):
     if not DB_PATH:
-        raise ToolError("devices need BFF in control mode")
+        raise ToolError("devices need Pygmy in control mode")
     builtin = list(CFG["tokens"])
     db = sqlite3.connect(DB_PATH)
     try:
@@ -3965,7 +3961,7 @@ def tool_devices(name, args):
 
 def tool_notify(name, args):
     if not DB_PATH:
-        raise ToolError("notifications need BFF in control mode")
+        raise ToolError("notifications need Pygmy in control mode")
     db = sqlite3.connect(DB_PATH)
     try:
         return as_text(notify.app_call(db, name, args))
@@ -3976,18 +3972,18 @@ def tool_notify(name, args):
 
 
 def start_notify():
-    """BFF's own alerts (Web Push, Telegram): they need state.db for settings and subscriptions."""
+    """Pygmy's own alerts (Web Push, Telegram): they need state.db for settings and subscriptions."""
     global NOTIFIER
     if not DB_PATH:
         return
     def name(alias):
         return (onboard.load_store(store_path()).get(alias) or {}).get("name")
     NOTIFIER = notify.Notifier(DB_PATH, lambda: list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
-                               name, os.environ.get("BFF_HA_LANG", "en"), os.environ.get("BFF_PUBLIC_URL", ""),
+                               name, os.environ.get("PYGMY_HA_LANG", "en"), os.environ.get("PYGMY_PUBLIC_URL", ""),
                                # /photo/ needs no token (unguessable id), so the phone opens the push image itself,
                                # on the same public base the notification already uses.
                                photo=lambda alias: latest_frame(alias, 10.0),
-                               photo_url=lambda jpeg: store_photo(jpeg, os.environ.get("BFF_PUBLIC_URL") or None))
+                               photo_url=lambda jpeg: store_photo(jpeg, os.environ.get("PYGMY_PUBLIC_URL") or None))
     NOTIFIER.start()
 
 
@@ -4026,8 +4022,8 @@ def fingerprint_dir():
     return d
 
 
-def bff_base():
-    """BFF's own HTTP address as seen from go2rtc on this host: the loopback /stream/ listener."""
+def pygmy_base():
+    """Pygmy's own HTTP address as seen from go2rtc on this host: the loopback /stream/ listener."""
     return f"http://127.0.0.1:{CFG.get('loopback_port', 8767)}"
 
 
@@ -4044,8 +4040,8 @@ def cam_orientation(alias):
 
 
 def register_stream(alias, entry):
-    """Tell go2rtc about the printer in the background: BFF starts at once even when go2rtc is down."""
-    src = go2rtc.source_for(alias, entry, bff_base(), CFG.get("stream_token"), cam_orientation(alias))
+    """Tell go2rtc about the printer in the background: Pygmy starts at once even when go2rtc is down."""
+    src = go2rtc.source_for(alias, entry, pygmy_base(), CFG.get("stream_token"), cam_orientation(alias))
     if src is None:  # jpeg printers need PYGMY_STREAM_TOKEN: nothing to register without it
         return
     threading.Thread(target=go2rtc.add_stream, args=(alias, src), daemon=True).start()
@@ -4056,7 +4052,7 @@ def keep_streams():
     while True:
         try:
             for alias, entry in onboard.load_store(store_path()).items():
-                src = go2rtc.source_for(alias, entry, bff_base(), CFG.get("stream_token"), cam_orientation(alias))
+                src = go2rtc.source_for(alias, entry, pygmy_base(), CFG.get("stream_token"), cam_orientation(alias))
                 if src is not None:
                     go2rtc.add_stream(alias, src)
         except Exception as err:  # never the sources: they hold the access codes
@@ -4321,8 +4317,8 @@ def tool_camera_urls(args):
     """Where this printer's camera can be watched from: RTSP for Home Assistant."""
     alias = args["printer"]
     printer_id(args)
-    host = os.environ.get("BFF_PUBLIC_HOST") or request_host()
-    user, password = os.environ.get("BFF_RTSP_USER"), os.environ.get("BFF_RTSP_PASS")
+    host = os.environ.get("PYGMY_PUBLIC_HOST") or request_host()
+    user, password = os.environ.get("PYGMY_RTSP_USER"), os.environ.get("PYGMY_RTSP_PASS")
     rtsp = None
     if user and password and host:  # no credentials or no host: nothing a client could open
         rtsp = (f"rtsp://{urllib.parse.quote(user, safe='')}:{urllib.parse.quote(password, safe='')}"
@@ -4434,42 +4430,42 @@ class StreamOnlyHandler(Handler):
 
 def main():
     env = os.environ
-    tokens = parse_pairs(env["BFF_MCP_TOKENS"])
+    tokens = parse_pairs(env["PYGMY_MCP_TOKENS"])
     if any(len(token) < 32 for token in tokens.values()):
-        sys.exit("BFF_MCP_TOKENS: ogni token deve avere almeno 32 caratteri")
-    bind, port = env["BFF_MCP_BIND"], int(env.get("BFF_MCP_PORT", "8765"))
+        sys.exit("PYGMY_MCP_TOKENS: ogni token deve avere almeno 32 caratteri")
+    bind, port = env["PYGMY_MCP_BIND"], int(env.get("PYGMY_MCP_PORT", "8765"))
     CFG.update(
         printers={},
         tokens=tokens,
-        control=env.get("BFF_MCP_CONTROL") == "1",
+        control=env.get("PYGMY_MCP_CONTROL") == "1",
         port=port,
         public_url=env_public_url(env),
         local_url=f"http://{bind}:{port}",
-        orca_wake_url=env.get("BFF_ORCA_WAKE_URL"),
-        orca_wake_token=env.get("BFF_ORCA_WAKE_TOKEN", ""),
-        stream_token=env.get("BFF_STREAM_TOKEN", ""),
-        loopback_port=int(env.get("BFF_LOOPBACK_PORT", "8767")),
-        obico_url=env.get("BFF_OBICO_URL", ""),
-        obico_token=env.get("BFF_OBICO_TOKEN", ""),
-        obico_sensitivity=env.get("BFF_OBICO_SENSITIVITY", "medium"),
-        obico_interval_s=float(env.get("BFF_OBICO_INTERVAL_S", "10")),
+        orca_wake_url=env.get("PYGMY_ORCA_WAKE_URL"),
+        orca_wake_token=env.get("PYGMY_ORCA_WAKE_TOKEN", ""),
+        stream_token=env.get("PYGMY_STREAM_TOKEN", ""),
+        loopback_port=int(env.get("PYGMY_LOOPBACK_PORT", "8767")),
+        obico_url=env.get("PYGMY_OBICO_URL", ""),
+        obico_token=env.get("PYGMY_OBICO_TOKEN", ""),
+        obico_sensitivity=env.get("PYGMY_OBICO_SENSITIVITY", "medium"),
+        obico_interval_s=float(env.get("PYGMY_OBICO_INTERVAL_S", "10")),
         # Where Obico fetches each frame from. Docker: its own container reaches the host as host.docker.internal.
-        obico_frame_base=env.get("BFF_OBICO_FRAME_BASE") or f"http://{env.get('BFF_LAN_BIND')}:{env.get('BFF_LAN_PORT', '8766')}",
+        obico_frame_base=env.get("PYGMY_OBICO_FRAME_BASE") or f"http://{env.get('PYGMY_LAN_BIND')}:{env.get('PYGMY_LAN_PORT', '8766')}",
     )
     if CFG["control"]:
-        CFG["profiles"] = env["BFF_MCP_PROFILES"]
+        CFG["profiles"] = env["PYGMY_MCP_PROFILES"]
         # STATE_DIRECTORY comes from StateDirectory= in the systemd unit.
         global DB_PATH
         DB_PATH = str(Path(env["STATE_DIRECTORY"]) / "state.db")
         open_db(DB_PATH)
-        library.setup(env.get("BFF_FILES_DIR") or str(Path(env["STATE_DIRECTORY"]) / "files"))
+        library.setup(env.get("PYGMY_FILES_DIR") or str(Path(env["STATE_DIRECTORY"]) / "files"))
         migrate_blobs()
     start_links()
     threading.Thread(target=keep_streams, daemon=True).start()
     if DB is not None:
         threading.Thread(target=watch_plates, daemon=True).start()
     global SPAGHETTI_RUNNING
-    if CFG["obico_url"] and env.get("BFF_LAN_BIND"):
+    if CFG["obico_url"] and env.get("PYGMY_LAN_BIND"):
         threading.Thread(target=watch_spaghetti, daemon=True).start()
         SPAGHETTI_RUNNING = True
     else:
@@ -4480,14 +4476,14 @@ def main():
     threading.Thread(target=keep_scanning_klipper, daemon=True).start()
     threading.Thread(target=watch_profiles, daemon=True).start()
     threading.Thread(target=watch_orca_cloud, daemon=True).start()
-    slicer.setup(env.get("BFF_SLICER_URL"), env.get("BFF_SLICER_SECRET"))
-    fetch.setup_thingiverse(env.get("BFF_THINGIVERSE_TOKEN"))
+    slicer.setup(env.get("PYGMY_SLICER_URL"), env.get("PYGMY_SLICER_SECRET"))
+    fetch.setup_thingiverse(env.get("PYGMY_THINGIVERSE_TOKEN"))
     if slicer.configured():
         threading.Thread(target=slice_worker, daemon=True).start()
     # No default bind address: this must be the Tailscale IP, never a wildcard by accident.
-    if env.get("BFF_LAN_BIND"):
+    if env.get("PYGMY_LAN_BIND"):
         # Home network listener for Home Assistant: camera stream only, firewalled to HA's address in the CT.
-        lan = ThreadingHTTPServer((env["BFF_LAN_BIND"], int(env.get("BFF_LAN_PORT", "8766"))), StreamOnlyHandler)
+        lan = ThreadingHTTPServer((env["PYGMY_LAN_BIND"], int(env.get("PYGMY_LAN_PORT", "8766"))), StreamOnlyHandler)
         threading.Thread(target=lan.serve_forever, daemon=True).start()
     try:  # go2rtc runs on this host and reads the /stream/ source on loopback, whatever the Tailscale bind is.
         local = ThreadingHTTPServer(("127.0.0.1", CFG["loopback_port"]), StreamOnlyHandler)

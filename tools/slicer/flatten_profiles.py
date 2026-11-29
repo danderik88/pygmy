@@ -23,7 +23,7 @@ from functools import lru_cache
 from pathlib import Path
 
 KINDS = ("machine_model_list", "machine_list", "process_list", "filament_list")
-# vendor index name -> machines kept (0.4 nozzle). Klipper printers: only the models BFF supports.
+# vendor index name -> machines kept (0.4 nozzle). Klipper printers: only the models Pygmy supports.
 VENDORS = {"BBL": re.compile(r"^Bambu Lab (.+) 0\.4 nozzle$"),
            "Sovol": re.compile(r"^Sovol (SV08) 0\.4 nozzle$"),
            "Custom": re.compile(r"^(MyKlipper) 0\.[2468] nozzle$")}  # Other Klipper printer, printer.cfg on top

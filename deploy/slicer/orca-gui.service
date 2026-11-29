@@ -6,7 +6,7 @@ After=xvfb.service network-online.target
 [Service]
 User=slicer
 Environment=DISPLAY=:99 HOME=/home/slicer SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt LANG=en_US.UTF-8 BROWSER=/usr/local/bin/orca-browser
-# Own data dir: never shares config with the CLI slicer of bff-slicer.service.
+# Own data dir: never shares config with the CLI slicer of pygmy-slicer.service.
 ExecStart=/opt/orca/AppRun --datadir /home/slicer/orca-gui
 Restart=always
 RestartSec=10

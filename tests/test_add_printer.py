@@ -490,9 +490,9 @@ class Klipper(AddPrinter):
     def test_go2rtc_turns_klipper_webcam(self):
         import go2rtc
         entry = {"model": "KLIPPER-GENERIC"}
-        self.assertEqual(go2rtc.source_for("e3k", entry, "http://bff", "tok"), "ffmpeg:http://bff/stream/e3k/tok#video=h264")
-        self.assertEqual(go2rtc.source_for("e3k", entry, "http://bff", "tok", 3),
-                         "ffmpeg:http://bff/stream/e3k/tok#video=h264_o3")
+        self.assertEqual(go2rtc.source_for("e3k", entry, "http://pygmy", "tok"), "ffmpeg:http://pygmy/stream/e3k/tok#video=h264")
+        self.assertEqual(go2rtc.source_for("e3k", entry, "http://pygmy", "tok", 3),
+                         "ffmpeg:http://pygmy/stream/e3k/tok#video=h264_o3")
 
     def test_klipper_filament_sensors(self):
         import moonraker_link

@@ -8,8 +8,8 @@ services:
     environment:
       # Spaghetti detection: Obico (its own container) fetches each frame from this listener, which serves frames
       # and streams only. Without it the detector never starts.
-      BFF_LAN_BIND: "0.0.0.0"
-      BFF_OBICO_FRAME_BASE: "http://host.docker.internal:8766"
+      PYGMY_LAN_BIND: "0.0.0.0"
+      PYGMY_OBICO_FRAME_BASE: "http://host.docker.internal:8766"
     volumes:
       - pygmy-data:/var/lib/pygmy
     restart: unless-stopped

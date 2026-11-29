@@ -106,7 +106,7 @@ class FakeMoonraker(BaseHTTPRequestHandler):
 
 
 class FakeWled(BaseHTTPRequestHandler):
-    """Just the one endpoint BFF reads: WLED's own state, which Moonraker's strips do not track."""
+    """Just the one endpoint Pygmy reads: WLED's own state, which Moonraker's strips do not track."""
     state = {"on": True, "ps": 1}
 
     def log_message(self, *args):
@@ -185,7 +185,7 @@ class MoonrakerLinkTest(unittest.TestCase):
                                   "flip_horizontal": True, "flip_vertical": True, "rotation": 0}]
         server.LINKS["sv08test"] = self.link
         self.addCleanup(server.LINKS.pop, "sv08test", None)
-        src = server.go2rtc.source_for("sv08test", {"model": "KLIPPER-SV08"}, "http://bff", "tok",
+        src = server.go2rtc.source_for("sv08test", {"model": "KLIPPER-SV08"}, "http://pygmy", "tok",
                                        server.cam_orientation("sv08test"))
         self.assertEqual(self.link.cam_flip, (True, True, 0))
         self.assertTrue(src.endswith("#video=h264_o3"), src)
@@ -486,7 +486,7 @@ class MoonrakerLinkTest(unittest.TestCase):
             self.assertEqual(server.klipper_filaments("sv08", raw, [None]), [{"filament_id": None, "filament_type": "PLA", "filament_name": None}])
 
     def test_set_spool_on_klipper_is_stored_and_shown(self):
-        """No AMS: set_spool keeps the spool in BFF and printer_info shows it as the external one."""
+        """No AMS: set_spool keeps the spool in Pygmy and printer_info shows it as the external one."""
         state = self.added_klipper()
         state.pop("ams", None)
         with tempfile.TemporaryDirectory() as tmp:

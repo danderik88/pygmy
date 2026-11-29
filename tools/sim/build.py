@@ -1,4 +1,4 @@
-"""Build the shareable app simulator: a control panel around a phone running the real app.html on a fake BFF (mock.js).
+"""Build the shareable app simulator: a control panel around a phone running the real app.html on a fake Pygmy (mock.js).
 
 Usage: python3 tools/sim/build.py OUT.html
 Camera photos: tools/sim/cam/<printer>-<n>.jpg (gitignored), cycled like a GIF; without them a drawn bed.
@@ -29,7 +29,7 @@ for jpg in sorted((here / "cam").glob("*-*.jpg")):
 first = page.index("<script>")
 page = page[:first] + f"<script>\nwindow.SIM_PHOTOS = {json.dumps(photos)};\n{mock}\n</script>\n" + page[first:]
 # A demo key so the login sheet never opens; the fake fetch ignores it.
-page = page.replace('try { token = localStorage.getItem("bff_token");', 'token = "simulator"; try {', 1)
+page = page.replace('try { token = localStorage.getItem("pygmy_token");', 'token = "simulator"; try {', 1)
 page = page.replace('if (!token) askToken();', '', 1)
 
 shell = (here / "shell.html").read_text()

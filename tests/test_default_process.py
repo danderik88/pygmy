@@ -21,7 +21,7 @@ class DefaultProcess(unittest.TestCase):
 
     def save(self, process):
         return json.loads(server.tool_set_print_option(
-            {"printer": "e3k", "option": "bff_default_process", "process": process})[0]["text"])
+            {"printer": "e3k", "option": "pygmy_default_process", "process": process})[0]["text"])
 
     def test_default_is_used_when_nothing_was_picked(self):
         self.save("0.20mm Standard @Creality E3K 0.6")

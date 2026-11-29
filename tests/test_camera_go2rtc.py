@@ -105,7 +105,7 @@ class Sources(unittest.TestCase):
         self.assertEqual(go2rtc.source_for("x1c", entry, "http://127.0.0.1:8765", "t" * 20),
                          "rtspx://bblp:CODE@1.2.3.4:322/streaming/live/1")
 
-    def test_source_for_jpeg_printer_reads_bff_stream(self):
+    def test_source_for_jpeg_printer_reads_pygmy_stream(self):
         self.assertEqual(go2rtc.source_for("a1", {"host": "1.2.3.4", "access_code": "CODE", "model": "N2S"},
                                           "http://127.0.0.1:8767", "t" * 20),
                          "ffmpeg:http://127.0.0.1:8767/stream/a1/tttttttttttttttttttt#video=h264")
@@ -141,7 +141,7 @@ class Tools(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"STATE_DIRECTORY": self.tmp.name})
         self.env.start()
-        for name in ("BFF_RTSP_USER", "BFF_RTSP_PASS", "BFF_PUBLIC_HOST"):
+        for name in ("PYGMY_RTSP_USER", "PYGMY_RTSP_PASS", "PYGMY_PUBLIC_HOST"):
             os.environ.pop(name, None)
 
     def tearDown(self):
@@ -159,9 +159,9 @@ class Tools(unittest.TestCase):
         self.assertNotIn("mjpeg", got)
 
     def test_rtsp_url_from_env(self):
-        with mock.patch.dict(os.environ, {"BFF_RTSP_USER": "u", "BFF_RTSP_PASS": "p",
-                                          "BFF_PUBLIC_HOST": "bff.example"}):
-            self.assertEqual(self.urls()["rtsp"], "rtsp://u:p@bff.example:8554/a1")
+        with mock.patch.dict(os.environ, {"PYGMY_RTSP_USER": "u", "PYGMY_RTSP_PASS": "p",
+                                          "PYGMY_PUBLIC_HOST": "pygmy.example"}):
+            self.assertEqual(self.urls()["rtsp"], "rtsp://u:p@pygmy.example:8554/a1")
 
     def test_webrtc_refused_for_jpeg_printers(self):
         with self.assertRaisesRegex(server.ToolError, "no video stream"):

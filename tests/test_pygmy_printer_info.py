@@ -96,7 +96,7 @@ class PlateTest(unittest.TestCase):
             return b"jpeg"
         with mock.patch.object(server, "link_of", lambda alias: printer), \
                 mock.patch.object(server, "capture_jpeg", capture), mock.patch.object(server.time, "sleep", lambda s: None), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True, "public_url": "http://bff.test"}):
+                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True, "public_url": "http://pygmy.test"}):
             image, text = server.tool_plate_photo({"printer": "a1"})
         return image, json.loads(text["text"])
 
@@ -114,7 +114,7 @@ class PlateTest(unittest.TestCase):
     def test_plate_photo_gives_image_link_and_rules(self):
         image, data = self.photo(Printer())
         self.assertEqual(image["type"], "image")
-        self.assertTrue(data["photo_url"].startswith("http://bff.test/photo/"))
+        self.assertTrue(data["photo_url"].startswith("http://pygmy.test/photo/"))
         for word in ("bed slinger", "colori", "unknown"):
             self.assertIn(word, data["regole"])
 
@@ -151,7 +151,7 @@ class TestedModelTest(unittest.TestCase):
         self.assertTrue(self.info("N2S")["tested"])
 
     def test_expert_unlock_via_env(self):
-        with mock.patch.dict(os.environ, {"BFF_EXPERT_MODELS": " O1D, N9X "}):
+        with mock.patch.dict(os.environ, {"PYGMY_EXPERT_MODELS": " O1D, N9X "}):
             self.assertTrue(self.info("O1D")["tested"])
             self.assertTrue(self.info("N9X")["tested"])
             self.assertFalse(self.info("SOMETHING_ELSE")["tested"])

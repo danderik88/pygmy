@@ -13,8 +13,8 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
-import test_bff_direct as direct_tests  # noqa: E402
-from test_bff_tools_more import PROFILE  # noqa: E402
+import test_pygmy_direct as direct_tests  # noqa: E402
+from test_pygmy_tools_more import PROFILE  # noqa: E402
 
 
 def body(reply):
@@ -39,7 +39,7 @@ class FilamentNewPrint(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp), public_url="http://bff")
+        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp), public_url="http://pygmy")
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")

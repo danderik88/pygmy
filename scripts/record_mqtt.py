@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Record a printer's MQTT reports as JSONL, one message per line.
 
-Usage: BFF_A1_ACCESS_CODE=... record_mqtt.py HOST SERIAL OUTFILE SECONDS
+Usage: PYGMY_A1_ACCESS_CODE=... record_mqtt.py HOST SERIAL OUTFILE SECONDS
 Keep OUTFILE outside the repo: it holds identifiers until sanitized.
 """
 import json
@@ -40,7 +40,7 @@ def record(host, serial, outfile, seconds):
             state["messages"] += 1
 
         client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
-        client.username_pw_set("bblp", os.environ["BFF_A1_ACCESS_CODE"])
+        client.username_pw_set("bblp", os.environ["PYGMY_A1_ACCESS_CODE"])
         # The printer's certificate is self-signed; only this one-off tool skips the check.
         client.tls_set(cert_reqs=ssl.CERT_NONE)
         client.tls_insecure_set(True)

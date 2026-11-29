@@ -51,7 +51,7 @@ def model_from_serial(serial):
 
 
 def camera_kind(model_code):
-    """How BFF gets this model's camera; unknown models keep the JPEG feed."""
+    """How Pygmy gets this model's camera; unknown models keep the JPEG feed."""
     return MODELS.get(model_code, {}).get("camera", "jpeg")
 
 
@@ -74,7 +74,7 @@ def _profile(name, slug, nozzle, bed):
                        "bed_confirm_above_c": {"value": bed, "source": spec}}}
 
 
-# The profile BFF needs for an app-added printer (the A1 keeps its hand-written profiles/a1.json).
+# The profile Pygmy needs for an app-added printer (the A1 keeps its hand-written profiles/a1.json).
 MODEL_PROFILES = {
     "N2S": _profile("A1", "a1", 300, 100),
     "N1": _profile("A1 mini", "a1-mini", 300, 80),
@@ -262,7 +262,7 @@ def mqtt_login(host, serial, access_code, der, timeout):
     import threading
     import paho.mqtt.client as mqtt
     pin, done, result = hashlib.sha256(der).digest(), threading.Event(), {"rc": None, "report": False}
-    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="bff-probe")
+    client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="pygmy-probe")
     client.tls_set(cert_reqs=ssl.CERT_NONE)
     client.tls_insecure_set(True)
 

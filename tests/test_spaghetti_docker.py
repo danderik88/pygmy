@@ -9,13 +9,13 @@ class SpaghettiInDocker(unittest.TestCase):
 
     def test_compose_starts_the_frame_listener_and_points_obico_at_the_host(self):
         compose = (ROOT / "docker-compose.yml").read_text()
-        self.assertIn('BFF_LAN_BIND: "0.0.0.0"', compose)
-        self.assertIn('BFF_OBICO_FRAME_BASE: "http://host.docker.internal:8766"', compose)
+        self.assertIn('PYGMY_LAN_BIND: "0.0.0.0"', compose)
+        self.assertIn('PYGMY_OBICO_FRAME_BASE: "http://host.docker.internal:8766"', compose)
         self.assertIn("host.docker.internal:host-gateway", compose)
 
     def test_server_uses_the_explicit_frame_base(self):
         server = (ROOT / "src" / "pygmy" / "server.py").read_text()
-        self.assertIn('obico_frame_base=env.get("BFF_OBICO_FRAME_BASE") or', server)
+        self.assertIn('obico_frame_base=env.get("PYGMY_OBICO_FRAME_BASE") or', server)
 
     def test_the_app_says_when_the_detector_is_not_running(self):
         server = (ROOT / "src" / "pygmy" / "server.py").read_text()

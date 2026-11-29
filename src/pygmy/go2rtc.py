@@ -1,7 +1,7 @@
 """go2rtc on the same host: one stream per printer, RTSP for Home Assistant, WebRTC for the app.
 
-The config is static; BFF adds and removes streams through go2rtc's API at runtime, reads single
-frames back for photos and the plate sensor. Every call soft-fails: BFF works as before when
+The config is static; Pygmy adds and removes streams through go2rtc's API at runtime, reads single
+frames back for photos and the plate sensor. Every call soft-fails: Pygmy works as before when
 go2rtc is down, only the RTSP and WebRTC cameras go missing.
 """
 import hashlib
@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-API = os.environ.get("BFF_GO2RTC_API", "http://127.0.0.1:1984")
+API = os.environ.get("PYGMY_GO2RTC_API", "http://127.0.0.1:1984")
 CALL_TIMEOUT_S = 3
 FRAME_TIMEOUT_S = 10
 WEBRTC_TIMEOUT_S = 10
@@ -31,15 +31,15 @@ def camera_kind(model):
 # EXIF Orientation 2..8 -> the h264_o<N> templates in deploy/go2rtc.yaml (ffmpeg -vf, then the usual H.264).
 
 
-def source_for(alias, entry, bff_base, stream_token, orientation=1):
-    """What go2rtc reads for this printer: its own RTSP, or BFF's /stream/ MJPEG when it has no RTSP."""
+def source_for(alias, entry, pygmy_base, stream_token, orientation=1):
+    """What go2rtc reads for this printer: its own RTSP, or Pygmy's /stream/ MJPEG when it has no RTSP."""
     if camera_kind(entry.get("model")) == "rtsp":
         return f"rtspx://bblp:{entry['access_code']}@{entry['host']}:322/streaming/live/1"
     if not stream_token:
         return None
     # H.264, because Home Assistant's stream player takes no MJPEG. The encoder runs only while someone watches.
     video = f"h264_o{orientation}" if orientation in range(2, 9) else "h264"
-    return f"ffmpeg:{bff_base}/stream/{alias}/{stream_token}#video={video}"
+    return f"ffmpeg:{pygmy_base}/stream/{alias}/{stream_token}#video={video}"
 
 
 def _request(method, endpoint, query, data=None, headers=None, timeout=CALL_TIMEOUT_S):

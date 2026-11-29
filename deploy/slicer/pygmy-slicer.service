@@ -1,10 +1,10 @@
 [Unit]
-Description=BFF slicer (OrcaSlicer CLI behind a small HTTP service)
+Description=Pygmy slicer (OrcaSlicer CLI behind a small HTTP service)
 After=network-online.target
 
 [Service]
 User=slicer
-EnvironmentFile=/etc/bff-slicer.env
+EnvironmentFile=/etc/pygmy-slicer.env
 Environment=SLICER_PROFILES=/opt/slicer/profiles ORCA_BIN=/opt/orca/AppRun HOME=/home/slicer
 ExecStart=/usr/bin/python3 /opt/slicer/slicerd.py
 Restart=on-failure

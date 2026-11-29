@@ -1,4 +1,4 @@
-"""BFF's own notifications: which alerts to send, and to which channels (Web Push, Telegram).
+"""Pygmy's own notifications: which alerts to send, and to which channels (Web Push, Telegram).
 Home Assistant keeps its own path in ha_mqtt (the Alert event)."""
 import base64
 import json
@@ -68,7 +68,7 @@ class Presence:
         self.since, self.told, self.seen = None, False, False
 
     def update(self, connected, now):
-        if not self.seen:  # already offline when BFF starts: not news, and neither is its return
+        if not self.seen:  # already offline when Pygmy starts: not news, and neither is its return
             self.seen, self.told = True, "quiet" if not connected else False
         if connected:
             self.since = None
@@ -129,8 +129,8 @@ def send_push(db, title, body, url, image=None):
     if image:
         payload["image"] = image
     data = json.dumps(payload)
-    # Apple refuses a localhost subject; BFF_PUSH_CONTACT lets an install name its own.
-    claims = {"sub": os.environ.get("BFF_PUSH_CONTACT") or "mailto:bff@example.com"}
+    # Apple refuses a localhost subject; PYGMY_PUSH_CONTACT lets an install name its own.
+    claims = {"sub": os.environ.get("PYGMY_PUSH_CONTACT") or "mailto:pygmy@example.com"}
     sent, gone = 0, set()
     for entry in subs:
         if not isinstance(entry, dict) or not entry.get("id") or not isinstance(entry.get("sub"), dict):
@@ -170,7 +170,7 @@ def send_telegram(db, text, photo=None):
         return False
     api = f"https://api.telegram.org/bot{conf['token']}"
     if photo:
-        boundary = f"----bff{secrets.token_hex(8)}"
+        boundary = f"----pygmy{secrets.token_hex(8)}"
         body = (_field(boundary, "chat_id", str(conf["chat"]).encode())
                 + _field(boundary, "caption", text.encode())
                 + _field(boundary, "photo", photo, "photo.jpg")

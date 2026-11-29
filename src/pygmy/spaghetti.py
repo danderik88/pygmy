@@ -1,7 +1,7 @@
 """Spaghetti check through the Obico ML API already running on the LAN (CT 108).
 
 The API is GET-only: /p/?img=<URL> fetches the photo itself, with a short read timeout.
-So BFF keeps the frame under a one-shot nonce and hands Obico a URL on its LAN
+So Pygmy keeps the frame under a one-shot nonce and hands Obico a URL on its LAN
 listener (/obico/<nonce>.jpg) that returns the bytes at once.
 
 The ML API only says where it sees spaghetti and how sure it is. The verdict is Pygmy's own

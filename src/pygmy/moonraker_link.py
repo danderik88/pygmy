@@ -21,7 +21,7 @@ POLL_S = 2.0
 STALE_S = 10  # No answer for this long means the printer is considered disconnected.
 TIMEOUT_S = 5
 
-# print_stats.state -> the gcode_state words the rest of BFF understands.
+# print_stats.state -> the gcode_state words the rest of Pygmy understands.
 STATES = {"standby": "IDLE", "printing": "RUNNING", "paused": "PAUSE", "complete": "FINISH",
           "cancelled": "FAILED", "error": "FAILED"}
 SENSOR_KINDS = ("filament_switch_sensor", "filament_motion_sensor")  # Klipper's documented runout sensors
@@ -74,7 +74,7 @@ def pause_state(homed_axes, idle_state, timeout_s, paused_for_s):
 
 
 def to_snapshot(raw, klippy="ready", light=None, strips=None, direct=None, error=None):
-    """Moonraker object status (merged `printer/objects/query` result) -> BFF snapshot.
+    """Moonraker object status (merged `printer/objects/query` result) -> Pygmy snapshot.
 
     error: the best reason the link already worked out (print_stats.message, webhooks.state_message,
     or the newest gcode_store '!!' line). An idle error shows here too, so the app can show it.
@@ -623,7 +623,7 @@ class MoonrakerLink:
 
     def upload(self, filename, data):
         """Put a G-code file in Moonraker's gcodes root. Raises OSError/ValueError on failure (nothing started)."""
-        boundary = "bff" + format(int(time.time() * 1000), "x")
+        boundary = "pygmy" + format(int(time.time() * 1000), "x")
         head = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"root\"\r\n\r\ngcodes\r\n"
                 f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\n"
                 "Content-Type: application/octet-stream\r\n\r\n").encode()

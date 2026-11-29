@@ -521,7 +521,7 @@ class PrinterLink:
 
     def start(self):
         import paho.mqtt.client as mqtt  # Imported here so reading a snapshot never needs it.
-        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"bff-{self.alias}")
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id=f"pygmy-{self.alias}")
         client.tls_set(cert_reqs=ssl.CERT_NONE)  # Self-signed: pinned in _on_socket_open.
         client.tls_insecure_set(True)
         client.reconnect_delay_set(1, 30)

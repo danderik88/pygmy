@@ -63,7 +63,7 @@ class HaBridgeTest(unittest.TestCase):
         self.assertEqual(len(temps), 4)
         self.assertTrue(all(cfg["suggested_display_precision"] == 0 for cfg in temps))
 
-    def test_last_will_marks_bff_offline(self):
+    def test_last_will_marks_pygmy_offline(self):
         client = mock.Mock()
         with mock.patch("paho.mqtt.client.Client", return_value=client), mock.patch("threading.Thread"):
             self.bridge().start()
@@ -126,7 +126,7 @@ class HaBridgeTest(unittest.TestCase):
         self.assertNotIn("homeassistant/sensor/pygmy_a1/ams_a_humidity/config", cfg)
         self.assertIn("homeassistant/select/pygmy_a1/speed/config", cfg)
         self.assertIn("homeassistant/number/pygmy_a1/set_fan_aux/config", cfg)
-        self.assertIn("homeassistant/switch/pygmy_a1/opt_bff_spaghetti/config", cfg)
+        self.assertIn("homeassistant/switch/pygmy_a1/opt_pygmy_spaghetti/config", cfg)
         self.assertIn("homeassistant/camera/pygmy_a1/last_photo/config", cfg)
         self.assertEqual(len({c["unique_id"] for _, c in pairs}), len(pairs))
         ams = cfg["homeassistant/sensor/pygmy_a1/ams_a1/config"]
@@ -162,11 +162,11 @@ class HaBridgeTest(unittest.TestCase):
             self.assertNotIn(topic, cfg)
         self.assertIn("homeassistant/sensor/pygmy_a1/fan/config", cfg)
         self.assertIn("homeassistant/number/pygmy_a1/set_fan_part/config", cfg)
-        self.assertIn("homeassistant/switch/pygmy_a1/opt_bff_spaghetti/config", cfg)
+        self.assertIn("homeassistant/switch/pygmy_a1/opt_pygmy_spaghetti/config", cfg)
         self.assertIn("homeassistant/switch/pygmy_a1/opt_auto_recovery/config", cfg)
         partial = dict(ha_mqtt.discovery("a1", profile={"fans": ["part"], "options": ["sound_enable"]}))
         self.assertIn("homeassistant/switch/pygmy_a1/opt_sound_enable/config", partial)
-        self.assertIn("homeassistant/switch/pygmy_a1/opt_bff_spaghetti/config", partial)
+        self.assertIn("homeassistant/switch/pygmy_a1/opt_pygmy_spaghetti/config", partial)
         self.assertNotIn("homeassistant/switch/pygmy_a1/opt_auto_recovery/config", partial)
         # No profile: today's full set stays.
         full = dict(ha_mqtt.discovery("a1"))
@@ -178,7 +178,7 @@ class HaBridgeTest(unittest.TestCase):
 
     def test_flat_state_carries_ams_door_and_options(self):
         status = {"door_open": True, "fans": {"part": 70, "aux": 30, "chamber": 0},
-                  "options": {"sound_enable": False, "bff_spaghetti": True},
+                  "options": {"sound_enable": False, "pygmy_spaghetti": True},
                   "spaghetti": {"verdict": "warning", "score": 0.42},
                   "ams_units": [{"unit": "A", "humidity": 3, "slots": [
                       {"slot": "A1", "material": "PLA", "name": "Basic", "color": "AC95D5FF", "remain": 80,
@@ -188,7 +188,7 @@ class HaBridgeTest(unittest.TestCase):
         self.assertEqual((flat["fan_aux"], flat["fan_chamber"]), (30, 0))
         self.assertNotIn("door", flat)
         self.assertEqual(flat["spaghetti_score"], 0.42)
-        self.assertEqual(flat["options"], {"sound_enable": False, "bff_spaghetti": True})
+        self.assertEqual(flat["options"], {"sound_enable": False, "pygmy_spaghetti": True})
         self.assertEqual(flat["ams"]["A1"], {"material": "PLA", "name": "Basic", "color": "#AC95D5", "remain": 80,
                                              "active": True, "empty": False, "profile_id": "GFA00"})
         self.assertTrue(flat["ams"]["A2"]["empty"])
@@ -272,8 +272,8 @@ class HaBridgeTest(unittest.TestCase):
 
 
 class OnlyOwnTopics(unittest.TestCase):
-    def test_bridge_publishes_only_on_bff_and_its_discovery_topics(self):
-        # The broker has no ACL (HA session, 2026-11-11): BFF itself must stay on pygmy/# and its discovery topics.
+    def test_bridge_publishes_only_on_pygmy_and_its_discovery_topics(self):
+        # The broker has no ACL (HA session, 2026-11-11): Pygmy itself must stay on pygmy/# and its discovery topics.
         b = ha_mqtt.HaBridge("h", 1883, "u", "p", ["a1"], lambda a: STATUS, mock.Mock(), {"a1": "AUNA A1"})
         b.client = FakeClient()
         b._on_connect(b.client, None, None, mock.Mock(is_failure=False), None)
@@ -312,12 +312,12 @@ class ServerHaAction(unittest.TestCase):
                 mock.patch.object(server, "tool_read_filament") as read:
             server.ha_action("a1", "speed", 3, "k1")
             server.ha_action("a1", "fan_aux", 40, "k2")
-            server.ha_action("a1", "opt_bff_spaghetti", True, "k3")
+            server.ha_action("a1", "opt_pygmy_spaghetti", True, "k3")
             server.ha_action("a1", "clear_errors", None, "k4")
             server.ha_action("a1", "read_a1", "A1", "k5")
         speed.assert_called_once_with({**args, "level": 3, "idempotency_key": "k1"})
         fan.assert_called_once_with({**args, "fan": "aux", "percent": 40, "idempotency_key": "k2"})
-        option.assert_called_once_with({**args, "option": "bff_spaghetti", "enabled": True, "idempotency_key": "k3"})
+        option.assert_called_once_with({**args, "option": "pygmy_spaghetti", "enabled": True, "idempotency_key": "k3"})
         clear.assert_called_once_with({**args, "idempotency_key": "k4"})
         read.assert_called_once_with({**args, "slot": "A1", "idempotency_key": "k5"})
 

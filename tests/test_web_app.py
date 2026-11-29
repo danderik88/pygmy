@@ -1,4 +1,4 @@
-"""The phone page and its camera frame, served by bff-mcp."""
+"""The phone page and its camera frame, served by pygmy-mcp."""
 import io
 import json
 import sys

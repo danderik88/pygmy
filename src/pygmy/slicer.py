@@ -1,6 +1,6 @@
 """Client for the slicerd service (Task 2 HTTP contract). Stdlib only.
 
-The server sets `URL` / `SECRET` from BFF_SLICER_URL / BFF_SLICER_SECRET via `setup`.
+The server sets `URL` / `SECRET` from PYGMY_SLICER_URL / PYGMY_SLICER_SECRET via `setup`.
 The secret never appears in exceptions or logs.
 """
 import base64

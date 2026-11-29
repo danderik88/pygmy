@@ -12,7 +12,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import onboard, server  # noqa: E402
-import test_bff_direct as direct_tests  # noqa: E402
+import test_pygmy_direct as direct_tests  # noqa: E402
 
 PROFILE = {"command_timeout_s": 0.3, "supports": {"stop": True, "start": True}}
 JPEG = b"\xff\xd8photo"
@@ -28,7 +28,7 @@ class Axes(unittest.TestCase):
         onboard.save_store(tmp / "printers.json", {"a1": {
             "host": "host", "serial": "s", "access_code": "code", "name": "Delta", "model": "N2S"}})
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp), public_url="http://bff")
+        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp), public_url="http://pygmy")
         server.open_db(str(tmp / "state.db"))
         server.AXES.clear()
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")
@@ -79,7 +79,7 @@ class Axes(unittest.TestCase):
     def test_prepare_home_gives_photo_rules_and_token(self):
         reply, text = self.prepare_home("xy")
         self.assertEqual(reply[0]["type"], "image")
-        self.assertTrue(text["photo_url"].startswith("http://bff/photo/"))
+        self.assertTrue(text["photo_url"].startswith("http://pygmy/photo/"))
         self.assertEqual(text["regole"], server.PLATE_RULES["A1"])
         self.assertIn("confirm_token", text)
         self.assertIn("'G28 X'", text["summary"])

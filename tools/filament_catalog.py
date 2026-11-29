@@ -7,7 +7,7 @@ Bambu ASA), which the printer and the AMS recognise; the stable OrcaSlicer and O
 Orca ids (OF...), so do not generate from those.
 Default output: profiles/filaments.json
 
-BFF runs on a server without OrcaSlicer, so the catalog is generated here and committed.
+Pygmy runs on a server without OrcaSlicer, so the catalog is generated here and committed.
 Stdlib only.
 """
 import json

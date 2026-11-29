@@ -1,4 +1,4 @@
-"""BFF's own notifications: alert logic, senders, notifier."""
+"""Pygmy's own notifications: alert logic, senders, notifier."""
 import sys
 import unittest
 from pathlib import Path
@@ -20,7 +20,7 @@ class Alerts(unittest.TestCase):
         assert alerts({"state": "RUNNING"}, {"state": "PAUSE"}) == []
 
     def test_spaghetti_is_a_channel_alert(self):
-        # the user 2026-11-15: BFF notifications on, the spaghetti warning must reach the phone from BFF
+        # the user 2026-11-15: Pygmy notifications on, the spaghetti warning must reach the phone from Pygmy
         out = alerts({"state": "RUNNING"}, {"state": "RUNNING", "spaghetti": "warning", "file": "cube"})
         assert [k for k, _ in out] == ["spaghetti"], out
         assert "spaghetti" in out[0][1] and "camera" in out[0][1]
@@ -147,7 +147,7 @@ class NotifierTest(unittest.TestCase):
         self.states = {}
         self.sent = []
         self.n = notify.Notifier(self.path, lambda: list(self.states), lambda a: self.states[a],
-                                 lambda a: a.capitalize(), base_url="https://bff")
+                                 lambda a: a.capitalize(), base_url="https://pygmy")
         self.n.background = False
         self.patches = [mock.patch.object(notify, "send_push", lambda db, t, b, u, image=None: self.sent.append(("push", t, b, u)) or 1),
                         mock.patch.object(notify, "send_telegram", lambda db, text, photo=None: self.sent.append(("tg", text)) or True)]
@@ -166,7 +166,7 @@ class NotifierTest(unittest.TestCase):
         out = self.n.step(5) + self.n.step(10)
         self.assertEqual([k for _, k, _ in out], ["finished"])
         self.assertEqual(self.sent[0][:2], ("push", "Delta"))
-        self.assertEqual(self.sent[0][3], "https://bff/app?printer=delta")
+        self.assertEqual(self.sent[0][3], "https://pygmy/app?printer=delta")
         self.assertTrue(self.sent[1][1].startswith("Delta: "))
 
     def test_disabled_channel_not_sent(self):

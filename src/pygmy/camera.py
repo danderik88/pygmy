@@ -148,7 +148,7 @@ UPRIGHT_FILTERS = {2: "hflip", 3: "hflip,vflip", 4: "vflip", 5: "transpose=0",
 def upright(jpeg, orientation):
     """The same JPEG with the pixels turned upright, for consumers that ignore EXIF (Obico).
 
-    -noautorotate: the Orientation tag BFF wrote is on the frame, and ffmpeg applies it by itself.
+    -noautorotate: the Orientation tag Pygmy wrote is on the frame, and ffmpeg applies it by itself.
     """
     code = int(orientation or 1)
     if code not in UPRIGHT_FILTERS or jpeg[:2] != b"\xff\xd8":

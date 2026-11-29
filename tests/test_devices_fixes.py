@@ -24,7 +24,7 @@ class DeviceFixes(unittest.TestCase):
 
     def test_cached_check_after_add_and_remove(self):
         db = memdb()
-        out = devices.add(db, "iPad", BUILTIN, "https://bff.example.ts.net", now=100)
+        out = devices.add(db, "iPad", BUILTIN, "https://pygmy.example.ts.net", now=100)
         key = devices.redeem(out["code"], now=200)
         self.assertEqual(devices.cached_check(key), "iPad")
         self.assertIsNone(devices.cached_check(key + "x"))

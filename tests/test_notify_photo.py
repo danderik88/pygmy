@@ -87,7 +87,7 @@ class Duration(unittest.TestCase):
     def test_no_duration_when_the_start_was_not_seen(self):
         states = {"delta": {"connected": True, "state": "RUNNING", "subtask_name": "cube"}}
         n = self.notifier(states)
-        n.step(0)  # already printing when BFF starts: its real start is unknown
+        n.step(0)  # already printing when Pygmy starts: its real start is unknown
         states["delta"] = {"connected": True, "state": "FINISH", "subtask_name": "cube"}
         n.step(600)
         self.assertTrue(self.sent)

@@ -12,8 +12,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 import filament_catalog  # noqa: E402
-import test_bff_direct as direct_tests  # noqa: E402
-from test_bff_tools_more import PROFILE  # noqa: E402
+import test_pygmy_direct as direct_tests  # noqa: E402
+from test_pygmy_tools_more import PROFILE  # noqa: E402
 
 CATALOG = ROOT / "profiles" / "filaments.json"
 BASE = {"name": "Bambu ASA @base", "filament_id": "GFB00", "filament_vendor": ["Bambu Lab"], "filament_type": ["ASA"],
@@ -102,7 +102,7 @@ class Server(unittest.TestCase):
         fake_system(self.system)
         (tmp / "filaments.json").write_text(json.dumps(filament_catalog.build(self.system)))
         server.CFG.update(printers={"p2s": 1, "h2d": 1}, tokens={}, control=True, profiles=str(tmp),
-                          public_url="http://bff")
+                          public_url="http://pygmy")
         server.open_db(str(tmp / "state.db"))
         self.link = server.LINKS["p2s"] = direct_tests.FakeLink(state="IDLE")
 

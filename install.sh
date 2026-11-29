@@ -18,8 +18,7 @@ rand_hex() {
   fi
 }
 
-# An existing .env is the user's: never touch it (except renaming the old BFF_* keys once).
-[ -f .env ] && grep -q '^BFF_' .env && sed -i.bak 's/^BFF_/PYGMY_/' .env && rm -f .env.bak
+# An existing .env is the user's: never touch it.
 if [ ! -f .env ]; then
   if [ "$#" -ge 1 ] && [ -n "$1" ]; then
     ip=$1

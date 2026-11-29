@@ -11,13 +11,13 @@ class HomeAssistantSettings(unittest.TestCase):
     def test_section_is_always_shown_and_names_the_mqtt_settings(self):
         self.assertIn('sec("ha", "Home Assistant", "", camOptions())', APP)
         self.assertNotIn('camUrls ? sec("ha"', APP)
-        for name in ("BFF_HA_MQTT_HOST", "BFF_HA_MQTT_PORT", "BFF_HA_MQTT_USER", "BFF_HA_MQTT_PASSWORD", "pygmy_&lt;printer&gt;_state"):
+        for name in ("PYGMY_HA_MQTT_HOST", "PYGMY_HA_MQTT_PORT", "PYGMY_HA_MQTT_USER", "PYGMY_HA_MQTT_PASSWORD", "pygmy_&lt;printer&gt;_state"):
             self.assertIn(name, APP)
 
     def test_env_template_and_readme_document_the_bridge(self):
         env = (ROOT / "_template.env").read_text()
         readme = (ROOT / "README.md").read_text()
-        # the public copy writes PYGMY_ where this repo says BFF_: test the part both share
+        # the public copy uses the same PYGMY_ names: test the part both share
         for name in ("HA_MQTT_HOST", "HA_MQTT_USER", "HA_MQTT_PASSWORD"):
             self.assertIn(name, env)
             self.assertIn(name, readme)

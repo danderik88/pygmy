@@ -15,7 +15,7 @@ URL = "https://pygmy.tail1234.ts.net"
 
 class PublicUrl(unittest.TestCase):
     def setUp(self):
-        clean = {k: v for k, v in os.environ.items() if k not in ("BFF_PUBLIC_URL", "PYGMY_PUBLIC_URL")}
+        clean = {k: v for k, v in os.environ.items() if k not in ("PYGMY_PUBLIC_URL",)}
         patch = mock.patch.dict(os.environ, clean, clear=True)
         patch.start()
         self.addCleanup(patch.stop)

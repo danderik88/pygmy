@@ -1,4 +1,4 @@
-"""BFF talking to the printer itself."""
+"""Pygmy talking to the printer itself."""
 import json
 import sys
 import tempfile

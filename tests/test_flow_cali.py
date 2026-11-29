@@ -53,14 +53,14 @@ class SettingTest(unittest.TestCase):
         self.assertEqual(server.flow_cali("a1"), "on")
 
     def test_set_print_option_saves_the_mode(self):
-        reply = server.tool_set_print_option({"printer": "a1", "option": "bff_flow_cali", "mode": "off"})
+        reply = server.tool_set_print_option({"printer": "a1", "option": "pygmy_flow_cali", "mode": "off"})
         self.assertEqual(server.flow_cali("a1"), "off")
         self.assertEqual(json.loads(reply[0]["text"])["mode"], "off")
 
     def test_a_bad_mode_is_rejected(self):
         for mode in ("always", None, True):
             with self.assertRaises(server.ToolError):
-                server.tool_set_print_option({"printer": "a1", "option": "bff_flow_cali", "mode": mode})
+                server.tool_set_print_option({"printer": "a1", "option": "pygmy_flow_cali", "mode": mode})
 
 
 class SupportsFlowCaliTest(unittest.TestCase):
@@ -102,15 +102,15 @@ class PrinterInfoTest(unittest.TestCase):
             return json.loads(server.tool_printer_info({"printer": "a1"})[0]["text"])
 
     def test_bambu_printer_reports_the_flow_calibration_option(self):
-        self.assertEqual(self.info()["options"]["bff_flow_cali"], "on")
+        self.assertEqual(self.info()["options"]["pygmy_flow_cali"], "on")
 
     def test_no_option_when_the_printer_cannot_calibrate(self):
         for fake in (self.Fake(), self.Fake(fun="0"), self.Fake(home_flag=0x8000)):
             options = self.info(fake).get("options") or {}
-            self.assertNotIn("bff_flow_cali", options)
+            self.assertNotIn("pygmy_flow_cali", options)
 
     def test_home_flag_carries_the_option_without_fun(self):
-        self.assertEqual(self.info(self.Fake(home_flag=0x10000))["options"]["bff_flow_cali"], "on")
+        self.assertEqual(self.info(self.Fake(home_flag=0x10000))["options"]["pygmy_flow_cali"], "on")
 
     def test_status_options_keep_the_other_switches(self):
         fake = self.Fake(fun="80", options={"from_the_printer": True})
@@ -118,7 +118,7 @@ class PrinterInfoTest(unittest.TestCase):
                 mock.patch.object(server, "DB", None), \
                 mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True}):
             options = server.status_dict({"printer": "a1"})["options"]
-        self.assertEqual((options["from_the_printer"], options["bff_spaghetti"], options["bff_flow_cali"]),
+        self.assertEqual((options["from_the_printer"], options["pygmy_spaghetti"], options["pygmy_flow_cali"]),
                          (True, True, "on"))
 
 

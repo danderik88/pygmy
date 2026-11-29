@@ -137,7 +137,7 @@
       temperatures: { bed: run || p.heat ? p.bed - 0.4 : 24, bed_target: run || p.heat ? p.bed : 0, nozzle: run || p.heat ? p.noz - 1 : 26, nozzle_target: run || p.heat ? p.noz : 0, nozzle_heating: false },
       door_open: false, speed_level: p.speed, chamber_light: p.light, print_error: 0, stage: run ? 0 : 255, prepare_percent: 100,
       fans: { part: run ? p.fan : 0, aux: (p.fanx || {}).aux ?? (run && p.model === "P1S" ? 40 : 0), chamber: (p.fanx || {}).chamber ?? (run && p.model === "P1S" ? 30 : 0) },
-      xcam: { buildplate_marker_detector: true }, options: { auto_recovery: true, sound_enable: false, filament_tangle_detect: true, ...(p.opts || {}), bff_spaghetti: !p.spagOff, bff_spaghetti_pause: !!p.spagPause },
+      xcam: { buildplate_marker_detector: true }, options: { auto_recovery: true, sound_enable: false, filament_tangle_detect: true, ...(p.opts || {}), pygmy_spaghetti: !p.spagOff, pygmy_spaghetti_pause: !!p.spagPause },
       printer: a, hms_count: p.runout ? 1 : 0, awaiting_plate_clear: p.state === "FINISH", spool: p.spool,
       attention: p.runout ? [{ description: "Filament ran out. Load new filament, then resume.", handling: "persona" }] : [],
       // Axes limits per model, as Pygmy sends them (A1 and P1 measured; A1 mini not yet).
@@ -197,7 +197,7 @@
     status, printer_info: info,
     // What the app's printer picker needs: the aliases plus their display names and models.
     list_printers: () => ({ printers: all(), names: Object.fromEntries(all().map(k => [k, get(k).name])), models: Object.fromEntries(all().map(k => [k, get(k).model])) }),
-    camera_urls: a => ({ kind: "jpeg", rtsp: "rtsp://bff:demo@bff.local:8554/" + a }),
+    camera_urls: a => ({ kind: "jpeg", rtsp: "rtsp://pygmy:demo@pygmy.local:8554/" + a }),
     camera_webrtc: () => { throw new Error("This printer has no video stream"); },
     print_requests: () => ({ requests }), ready_files: () => ({ files }),
     slice_request: slice, plate_preview: preview, mw_status: () => ({ available: false }),
@@ -266,8 +266,8 @@
     dismiss_spaghetti: a => { get(a).spagMuted = true; return { spaghetti: "dismissed until this print ends" }; },
     set_print_option: (a, x) => {
       const p = get(a);
-      if (x.option === "bff_spaghetti") p.spagOff = !x.enabled;
-      else if (x.option === "bff_spaghetti_pause") p.spagPause = !!x.enabled;
+      if (x.option === "pygmy_spaghetti") p.spagOff = !x.enabled;
+      else if (x.option === "pygmy_spaghetti_pause") p.spagPause = !!x.enabled;
       else (p.opts ||= {})[x.option] = x.enabled;
       return ok;
     },

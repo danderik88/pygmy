@@ -572,11 +572,11 @@ const STATE = { RUNNING: "printing", PAUSE: "paused", PREPARE: "preparing", FINI
 const SPEED = { 1: "Silent", 2: "Standard", 3: "Sport", 4: "Ludicrous" };
 const $ = id => document.getElementById(id);
 let token = null, last = {}, busy = false, onYes = null, info = null;
-try { token = localStorage.getItem("bff_token"); PRINTER = localStorage.getItem("bff.printer") || PRINTER; } catch (e) {}
+try { token = localStorage.getItem("pygmy_token"); PRINTER = localStorage.getItem("pygmy.printer") || PRINTER; } catch (e) {}
 // Setup link: /app#k=<key> stores the key once and removes it from the address bar.
 if (location.hash.startsWith("#k=")) {
   token = decodeURIComponent(location.hash.slice(3));
-  try { localStorage.setItem("bff_token", token); } catch (e) {}
+  try { localStorage.setItem("pygmy_token", token); } catch (e) {}
   history.replaceState(null, "", location.pathname);
 }
 // Add a device link: /app#p=<code> trades the 6-digit code for this device's key.
@@ -588,7 +588,7 @@ async function redeem(code) {
 }
 // Tapping a notification opens /app?printer=<alias>.
 { const p = new URLSearchParams(location.search).get("printer");
-  if (p) { PRINTER = p; try { localStorage.setItem("bff.printer", p); } catch (x) {} history.replaceState(null, "", location.pathname); } }
+  if (p) { PRINTER = p; try { localStorage.setItem("pygmy.printer", p); } catch (x) {} history.replaceState(null, "", location.pathname); } }
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function toast(text, ms = 4000) { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
@@ -645,7 +645,7 @@ const EN = [
   [/makerworld/, "Paste a MakerWorld or Printables link, or use Upload"],
   [/Formato non ammesso/, "Use an STL, 3MF or STEP file"],
   [/invio del file|file incompleto/, "Could not send the file to the printer, try again"],
-  [/non più presente in BFF/, "File no longer on Pygmy: slice it again"],
+  [/non più presente in Pygmy/, "File no longer on Pygmy: slice it again"],
   [/non in attesa di risposta/, "This request no longer needs an answer"],
   [/Richiesta non trovata/, "Request not found"],
   [/aggiunte dall'app/, "Only printers added in the app can be changed here"],
@@ -659,13 +659,13 @@ const EN = [
   [/^origin: http\(s\) address needed/, "Pygmy can't make a link from this address: open it from its usual one"],
   [/built-in keys are changed on the server/, "Agent keys are set on the server and can't be removed here"],
   [/^no device named/, "That device is no longer in the list"],
-  [/devices need BFF in control mode/, "Device management needs Pygmy in control mode, not on this build"],
+  [/devices need Pygmy in control mode/, "Device management needs Pygmy in control mode, not on this build"],
 ];
 const en = m => { const hit = EN.find(([re]) => re.test(m)); return !hit ? m : typeof hit[1] === "function" ? hit[1](m) : hit[1]; };
 // Request notes are English already: translate the ones that match, leave the others as they are.
 const enNote = m => (EN.find(([re]) => re.test(m)) || [0, m])[1];
 async function rpcReal(name, args, translate = true) {
-  const resp = await fetch("/", { method: "POST", headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json", "X-BFF-App": "1" },
+  const resp = await fetch("/", { method: "POST", headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json", "X-Pygmy-App": "1" },
     body: JSON.stringify({ jsonrpc: "2.0", id: Date.now(), method: "tools/call", params: { name, arguments: { printer: PRINTER, ...args } } }) });
   if (resp.status === 401) { askToken(); throw new Error("invalid key"); }
   const msg = await resp.json();
@@ -1296,7 +1296,7 @@ function warnings(p) {
   if (/AMS/.test(p.name) && !info.ams_present && !editSlot) w.push(`This profile is meant for the AMS. The ${model} has no AMS: the spool is external.`);
   return w;
 }
-const noWarn = () => { try { return JSON.parse(localStorage.getItem("bff_nowarn")) || []; } catch (e) { return []; } };
+const noWarn = () => { try { return JSON.parse(localStorage.getItem("pygmy_nowarn")) || []; } catch (e) { return []; } };
 $("fprof").onchange = e => {
   const id = e.target.value, p = info.choices.spool_profiles.find(x => x.id === id);
   if (!p) return;
@@ -1304,7 +1304,7 @@ $("fprof").onchange = e => {
   if (!w.length || noWarn().includes(id)) return go();
   $("wtext").innerHTML = w.map(x => `<p>${esc(x)}</p>`).join(""); $("wdont").checked = false; $("warn").hidden = false;
   $("wok").onclick = () => {
-    if ($("wdont").checked) try { localStorage.setItem("bff_nowarn", JSON.stringify([...noWarn(), id])); } catch (e) {}
+    if ($("wdont").checked) try { localStorage.setItem("pygmy_nowarn", JSON.stringify([...noWarn(), id])); } catch (e) {}
     $("warn").hidden = true; go();
   };
   $("wcancel").onclick = () => { $("warn").hidden = true; loadFil(); };
@@ -2050,14 +2050,14 @@ $("save").onclick = async () => {
     return askToken();
   }
   token = v;
-  try { localStorage.setItem("bff_token", token); } catch (e) {}
+  try { localStorage.setItem("pygmy_token", token); } catch (e) {}
   $("login").hidden = true; $("key").value = "";
   firstLoad();
 };
 // Printer picker, like Handy: tap the name, pick another printer Pygmy manages.
 function selectPrinter(a) {
   stopWebrtc(); camKind = null; camUrls = null;
-  PRINTER = a; try { localStorage.setItem("bff.printer", a); } catch (x) {}
+  PRINTER = a; try { localStorage.setItem("pygmy.printer", a); } catch (x) {}
   PN.printer = a; PN.slots = []; paintPrinterOptions(); paintSteps();
   $("pname").textContent = nameOf(a); refreshFil();
   camAt = 0; $("cammsg").hidden = false; $("cam").removeAttribute("src");
@@ -2411,7 +2411,7 @@ camBox.onclick = () => {
 const OPT_NAMES = { spaghetti_detector: "Spaghetti detection", first_layer_inspector: "First layer inspection",
   buildplate_marker_detector: "Plate marker check", printing_monitor: "AI print monitor", allow_skip_parts: "Skip objects",
   pileup_detector: "Pile-up detection", clump_detector: "Nozzle clump detection", airprint_detector: "Air printing detection",
-  auto_recovery: "Recover from step loss", sound_enable: "Printer sounds", filament_tangle_detect: "Filament tangle detection", bff_spaghetti: "Spaghetti alarm (Pygmy)", bff_spaghetti_pause: "Pause on spaghetti" };
+  auto_recovery: "Recover from step loss", sound_enable: "Printer sounds", filament_tangle_detect: "Filament tangle detection", pygmy_spaghetti: "Spaghetti alarm (Pygmy)", pygmy_spaghetti_pause: "Pause on spaghetti" };
 let extra = {};
 function optLabel(k) {  // Klipper runout sensors carry their own name and say whether filament is in
   if (!k.startsWith("filament_sensor:")) return OPT_NAMES[k] || k;
@@ -2465,7 +2465,7 @@ function copyText(text) {
   t.remove();
 }
 // Where Home Assistant picks this camera up: the RTSP stream.
-const HA_ENTITIES = `<span class="note">Entities (MQTT)</span><p class="note">Pygmy publishes every printer to Home Assistant over MQTT, named <code>sensor.pygmy_&lt;printer&gt;_state</code>, <code>…_progress</code> and so on. It needs your Mosquitto broker: put <code>BFF_HA_MQTT_HOST</code>, <code>BFF_HA_MQTT_PORT</code>, <code>BFF_HA_MQTT_USER</code> and <code>BFF_HA_MQTT_PASSWORD</code> in the .env next to docker-compose.yml, then run <code>docker compose up -d</code>. Home Assistant finds the entities by itself (MQTT discovery).</p>`;
+const HA_ENTITIES = `<span class="note">Entities (MQTT)</span><p class="note">Pygmy publishes every printer to Home Assistant over MQTT, named <code>sensor.pygmy_&lt;printer&gt;_state</code>, <code>…_progress</code> and so on. It needs your Mosquitto broker: put <code>PYGMY_HA_MQTT_HOST</code>, <code>PYGMY_HA_MQTT_PORT</code>, <code>PYGMY_HA_MQTT_USER</code> and <code>PYGMY_HA_MQTT_PASSWORD</code> in the .env next to docker-compose.yml, then run <code>docker compose up -d</code>. Home Assistant finds the entities by itself (MQTT discovery).</p>`;
 function camOptions() {
   if (!camUrls) return HA_ENTITIES;
   // The stream password is never shown, only copied.
@@ -2582,7 +2582,7 @@ const optAll = sel => OPT_BOXES.flatMap(b => [...$(b).querySelectorAll(sel)]);
 const typingInOpts = () => ["INPUT", "SELECT"].includes(document.activeElement.tagName) && OPT_BOXES.some(b => $(b).contains(document.activeElement));
 function paintOpts() {
   const opts = optList(), ch = (notif || {}).channels || {};
-  const flow = (extra.options || {}).bff_flow_cali;
+  const flow = (extra.options || {}).pygmy_flow_cali;
   // The 2 s repaint must not wipe what the user typed (iOS blurs the field before the tap on Add).
   const keep = {}; for (const i of optAll("input[id]")) keep[i.id] = i.value;
   $("optrows").innerHTML = sec("printer", "Printer", opts.length ? `${opts.filter(o => o[1]).length} of ${opts.length} on` : "",
@@ -2622,11 +2622,11 @@ function paintOpts() {
   for (const b of optAll("[data-orca-sheet]")) b.onclick = () => { $("orcasheet").hidden = false; paintCloud(); };
   for (const s of optAll("[data-flow]")) s.onchange = () => {
     const mode = s.value;
-    act(() => rpc("set_print_option", { option: "bff_flow_cali", mode, idempotency_key: key() }), `Flow calibration ${mode}`);
+    act(() => rpc("set_print_option", { option: "pygmy_flow_cali", mode, idempotency_key: key() }), `Flow calibration ${mode}`);
   };
   for (const s of optAll("[data-proc]")) s.onchange = () => {
     const process = s.value;
-    act(() => rpc("set_print_option", { option: "bff_default_process", process, idempotency_key: key() }).then(async () => { info = holdSpool(await rpc("printer_info", {})); paintOpts(); }),
+    act(() => rpc("set_print_option", { option: "pygmy_default_process", process, idempotency_key: key() }).then(async () => { info = holdSpool(await rpc("printer_info", {})); paintOpts(); }),
         process ? "Print profile saved" : "Print profile: built-in");
   };
   for (const b of optAll(".sw")) b.onclick = () => {
@@ -2660,10 +2660,10 @@ function applyExpert() {
 }
 function setExpert(on) {
   expert = !!on;
-  try { localStorage.setItem("bff.expert", expert ? "1" : "0"); } catch (e) { expert = false; }
+  try { localStorage.setItem("pygmy.expert", expert ? "1" : "0"); } catch (e) { expert = false; }
   applyExpert();
 }
-try { expert = localStorage.getItem("bff.expert") === "1"; } catch (e) { expert = false; }
+try { expert = localStorage.getItem("pygmy.expert") === "1"; } catch (e) { expert = false; }
 applyExpert();
 function toggleExpert() {
   if (expert) return setExpert(false);

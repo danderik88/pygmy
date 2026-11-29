@@ -9,7 +9,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
-import test_bff_direct as direct_tests  # noqa: E402
+import test_pygmy_direct as direct_tests  # noqa: E402
 
 PROFILE = {"command_timeout_s": 0.3, "supports": {"pause": True}}
 
@@ -62,7 +62,7 @@ class PauseOnFailure(unittest.TestCase):
         self.assertIsNone(self.watch.paused)
 
     def test_option_off_does_not_pause(self):
-        server.tool_set_print_option({"printer": "a1", "option": "bff_spaghetti_pause", "enabled": False})
+        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti_pause", "enabled": False})
         self.note("failure")
         self.assertEqual(self.pauses(), [])
 
@@ -78,7 +78,7 @@ class PauseOnFailure(unittest.TestCase):
 
     def test_option_defaults_on(self):
         self.assertTrue(server.spaghetti_pause_on("a1"))
-        server.tool_set_print_option({"printer": "a1", "option": "bff_spaghetti_pause", "enabled": False})
+        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti_pause", "enabled": False})
         self.assertFalse(server.spaghetti_pause_on("a1"))
 
 

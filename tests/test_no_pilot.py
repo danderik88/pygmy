@@ -48,11 +48,11 @@ class NoPilotPrinter(unittest.TestCase):
         self.assertNotIn('"a1"', APP)
         self.assertNotIn("'a1'", APP)
         self.assertNotIn("Bravo", APP)
-        self.assertIn("bff.printer", APP)
+        self.assertIn("pygmy.printer", APP)
 
     def test_server_has_no_printer_lists(self):
-        self.assertNotIn("BFF_MCP_PRINTERS_FILE", SERVER)
-        self.assertNotIn("BFF_PRINTERS", SERVER)
+        self.assertNotIn("PYGMY_MCP_PRINTERS_FILE", SERVER)
+        self.assertNotIn("PYGMY_PRINTERS", SERVER)
 
 
 class ListPrinters(unittest.TestCase):

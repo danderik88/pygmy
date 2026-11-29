@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 
 from pygmy import server  # noqa: E402
 from test_filament_newprint import FilamentNewPrint, body, make_3mf  # noqa: E402
-from test_bff_print_start import PrintStartTest  # noqa: E402
+from test_pygmy_print_start import PrintStartTest  # noqa: E402
 
 
 def jobs(reply):
@@ -32,7 +32,7 @@ class QueueTests(FilamentNewPrint):
     def test_missing_file_entry_is_dropped(self):
         fid = server.upload_file("a.gcode.3mf", make_3mf())["file_id"]
         server.tool_queue_add({"printer": "a1", "file_id": fid})
-        server.library.remove(fid)  # gone outside BFF
+        server.library.remove(fid)  # gone outside Pygmy
         self.assertEqual(jobs(server.tool_queue_list({"printer": "a1"})), [])
         self.assertEqual(server.queued_file_ids(), set())
 

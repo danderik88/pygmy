@@ -30,9 +30,9 @@ class Devices(unittest.TestCase):
 
     def test_add_redeem_check(self):
         db = memdb()
-        out = devices.add(db, " iPad ", BUILTIN, "https://bff.example.ts.net", now=100)
+        out = devices.add(db, " iPad ", BUILTIN, "https://pygmy.example.ts.net", now=100)
         self.assertRegex(out["code"], r"^\d{6}$")
-        self.assertEqual(out["link"], "https://bff.example.ts.net/app#p=" + out["code"])
+        self.assertEqual(out["link"], "https://pygmy.example.ts.net/app#p=" + out["code"])
         self.assertTrue(out["qr"].startswith("data:image/svg+xml"))
         key = devices.redeem(out["code"], now=200)
         self.assertGreaterEqual(len(key), 32)
@@ -135,13 +135,13 @@ class OverHttp(unittest.TestCase):
     def call(self, name, args, token):
         msg = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": {"printer": "", **args}}}
         conn = http.client.HTTPConnection("127.0.0.1", self.http.server_address[1], timeout=5)
-        conn.request("POST", "/", json.dumps(msg), {"Authorization": f"Bearer {token}", "X-BFF-App": "1"})
+        conn.request("POST", "/", json.dumps(msg), {"Authorization": f"Bearer {token}", "X-Pygmy-App": "1"})
         out = json.loads(conn.getresponse().read())
         conn.close()
         return out["result"]
 
     def test_pair_then_use_then_remove(self):
-        res = self.call("device_add", {"name": "iPad", "origin": "https://bff.x.ts.net"}, "i" * 40)
+        res = self.call("device_add", {"name": "iPad", "origin": "https://pygmy.x.ts.net"}, "i" * 40)
         code = json.loads(res["content"][0]["text"])["code"]
         self.assertEqual(self.post("/pair", {"code": "nope"})[0], 400)
         status, body = self.post("/pair", {"code": code})
@@ -156,9 +156,9 @@ class OverHttp(unittest.TestCase):
         # The live state: 3 linked devices, the caller is one of them, and the server has the "imac" agent key.
         key = None
         for n in ("iPhone", "iPad", "Mac Mini"):
-            code = json.loads(self.call("device_add", {"name": n, "origin": "https://bff.x.ts.net"}, "i" * 40)["content"][0]["text"])["code"]
+            code = json.loads(self.call("device_add", {"name": n, "origin": "https://pygmy.x.ts.net"}, "i" * 40)["content"][0]["text"])["code"]
             key = self.post("/pair", {"code": code})[1]["key"]
-        res = self.call("device_add", {"name": "iMac", "origin": "https://bff.x.ts.net"}, key)
+        res = self.call("device_add", {"name": "iMac", "origin": "https://pygmy.x.ts.net"}, key)
         self.assertTrue(res["isError"])
         self.assertEqual(json.loads(res["content"][0]["text"])["errore"],
                          "iMac is already an agent key on the server: choose another name")

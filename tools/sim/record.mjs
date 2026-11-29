@@ -207,7 +207,7 @@ const scenarios = {
     await open();
     await click("#optbtn"); await shot(700);
     // The switch sits low in a scrolling sheet: scroll it in, then tap it like a finger would.
-    await frame.evaluate(() => { const s = document.querySelector('#optrows .sw[data-k="bff_spaghetti_pause"]'); s.scrollIntoView({ block: "center" }); s.click(); });
+    await frame.evaluate(() => { const s = document.querySelector('#optrows .sw[data-k="pygmy_spaghetti_pause"]'); s.scrollIntoView({ block: "center" }); s.click(); });
     await shot(1600);
     await click("#opts .btn:has-text('Done')"); await shot(600);
     await page.click('[data-a="spaghetti"]'); await shot(1800);

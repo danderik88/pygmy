@@ -1,18 +1,18 @@
 [Unit]
-Description=BFF MCP read-only server
+Description=Pygmy MCP read-only server
 After=network-online.target tailscaled.service docker.service
 Wants=network-online.target
 
 [Service]
-EnvironmentFile=/etc/bff-mcp.env
+EnvironmentFile=/etc/pygmy-mcp.env
 # A DynamicUser cannot read a root-only file: systemd hands it over instead.
-LoadCredential=printers.json:/etc/bff-mcp-printers.json
-ExecStart=/opt/bff-mcp/venv/bin/python /opt/bff-mcp/server.py
+LoadCredential=printers.json:/etc/pygmy-mcp-printers.json
+ExecStart=/opt/pygmy-mcp/venv/bin/python /opt/pygmy-mcp/server.py
 # Also covers the boot window when the Tailscale IP is not assigned yet.
 Restart=always
 RestartSec=5
 DynamicUser=yes
-StateDirectory=bff-mcp
+StateDirectory=pygmy-mcp
 NoNewPrivileges=yes
 
 [Install]

@@ -62,7 +62,7 @@ class PrintStartTest(unittest.TestCase):
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
         server.CFG.update(printers={"a1": 1}, tokens={"imac": AUTH}, control=True,
-                          profiles=str(tmp), public_url="http://bff.test:8765")
+                          profiles=str(tmp), public_url="http://pygmy.test:8765")
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
         server.PHOTOS.clear()
@@ -137,7 +137,7 @@ class PrintStartTest(unittest.TestCase):
                 server.upload_file(name, data)
         self.assertEqual(server.DB.execute("SELECT COUNT(*) FROM files").fetchone()[0], 0)
 
-    def test_uploaded_files_stay_in_bff_until_start(self):
+    def test_uploaded_files_stay_in_pygmy_until_start(self):
         file_id = self.upload()["file_id"]
         self.assertTrue((Path(self.tmp.name) / "files" / f"{file_id}.gcode.3mf").exists())
         self.upload_ftp.assert_not_called()
@@ -186,7 +186,7 @@ class PrintStartTest(unittest.TestCase):
         content = self.prepare(file_id)
         self.assertEqual(base64.b64decode(next(c["data"] for c in content if c["type"] == "image")), JPEG)
         data = payload(content)
-        self.assertTrue(data["photo_url"].startswith("http://bff.test:8765/photo/"))
+        self.assertTrue(data["photo_url"].startswith("http://pygmy.test:8765/photo/"))
         self.assertIn("cubo.gcode.3mf", data["summary"])
         self.link.start_print.assert_not_called()
         self.upload_ftp.assert_not_called()
@@ -402,7 +402,7 @@ class UploadHttpTest(PrintStartTest):
     def test_photo_link_works_without_token_only_while_valid(self):
         file_id = self.upload()["file_id"]
         url = payload(self.prepare(file_id))["photo_url"]
-        path = url.removeprefix("http://bff.test:8765")
+        path = url.removeprefix("http://pygmy.test:8765")
         resp = urllib.request.urlopen(self.base + path, timeout=5)
         self.assertEqual((resp.read(), resp.headers["Content-Type"]), (JPEG, "image/jpeg"))
         server.PHOTOS[path.rsplit("/", 1)[1]] = (0, JPEG)

@@ -30,7 +30,7 @@ class AppPrinters(unittest.TestCase):
         self.assertIn("const firstLoad = () => syncPrinters().finally(() => {", PAGE)
         self.assertIn("HEAD.headFor(info.model)", PAGE)
 
-    def test_names_from_bff(self):
+    def test_names_from_pygmy(self):
         self.assertIn("names", PAGE)  # printer_info.names replaces the alias in upper case
 
     def test_manage_rows(self):
@@ -49,7 +49,7 @@ class AppPrinters(unittest.TestCase):
             self.assertIn(f'rpc("{tool}"', PAGE)
 
     def test_code_never_kept(self):
-        # The access code goes to BFF once and is never stored in the browser.
+        # The access code goes to Pygmy once and is never stored in the browser.
         self.assertNotRegex(PAGE, r"localStorage\.setItem\([^)]*(code|access)", )
 
     def test_setup_hint(self):
@@ -57,7 +57,7 @@ class AppPrinters(unittest.TestCase):
         self.assertIn("turn on LAN-only mode and Developer Mode. The access code is on the same screen", PAGE)
 
     def test_add_printer_errors_shown_raw(self):
-        # The Add sheet (and change-code) show the English message BFF sends, not a translated fallback.
+        # The Add sheet (and change-code) show the English message Pygmy sends, not a translated fallback.
         self.assertIn('rpc("add_printer", args, false)', PAGE)
         self.assertIn('rpc("set_access_code", { printer: a, access_code: input.value }, false)', PAGE)
 

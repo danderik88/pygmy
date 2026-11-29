@@ -1,10 +1,10 @@
 [Unit]
-Description=go2rtc for the BFF printer cameras
+Description=go2rtc for the Pygmy printer cameras
 After=network-online.target
 Wants=network-online.target
 
 [Service]
-EnvironmentFile=/etc/bff-mcp.env
+EnvironmentFile=/etc/pygmy-mcp.env
 # go2rtc saves streams added through its API into its config: give it a writable copy.
 StateDirectory=go2rtc
 ExecStartPre=/bin/cp -f /etc/go2rtc.yaml /var/lib/go2rtc/go2rtc.yaml

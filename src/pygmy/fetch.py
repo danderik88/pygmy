@@ -24,7 +24,7 @@ FetchError = type("FetchError", (Exception,), {})
 MAX_BYTES = 100 * 1024 * 1024
 ALLOWED_HOSTS = {"www.printables.com", "printables.com", "api.printables.com", "files.printables.com",
                  "www.thingiverse.com", "thingiverse.com", "api.thingiverse.com", "cdn.thingiverse.com"}
-UA = "BFF/1.0"
+UA = "Pygmy/1.0"
 PRINTABLE_EXTS = (".stl", ".3mf", ".step", ".stp")
 GRAPHQL = "https://api.printables.com/graphql/"
 TIMEOUT = 60.0
@@ -41,7 +41,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = 5
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        check_host(newurl, hosts=getattr(req, "bff_redirect_hosts", None))
+        check_host(newurl, hosts=getattr(req, "pygmy_redirect_hosts", None))
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -79,7 +79,7 @@ def open_url(url, data=None, headers=None, redirect_hosts=None):
     req = urllib.request.Request(url, data=data, headers=hdrs)
     if auth is not None:
         req.add_unredirected_header("Authorization", auth)
-    req.bff_redirect_hosts = redirect_hosts
+    req.pygmy_redirect_hosts = redirect_hosts
     return OPENER.open(req, timeout=TIMEOUT)
 
 

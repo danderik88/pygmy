@@ -75,7 +75,7 @@ class SerialDiscovery(unittest.TestCase):
         self.assertEqual(cfg["homeassistant/sensor/pygmy_ams_%s/slot_1/config" % s]["name"], "Slot 1")
         self.assertEqual(cfg["homeassistant/button/pygmy_ams_%s/read_1/config" % s]["name"], "Re-read filament 1")
 
-    def test_printer_device_manufacturer_is_bff(self):
+    def test_printer_device_manufacturer_is_pygmy(self):
         cfg = dict((t, c) for t, c in ha_mqtt.discovery("a1"))
         device = cfg["homeassistant/sensor/pygmy_a1/nozzle/config"]["device"]
         self.assertEqual(device["manufacturer"], "Bambu Lab")

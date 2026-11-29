@@ -32,7 +32,7 @@ ORCA_BIN = os.environ.get("ORCA_BIN", "/opt/orca/AppRun")
 PROFILES = Path(os.environ.get("SLICER_PROFILES", "/opt/slicer/profiles"))
 SECRET = os.environ.get("SLICER_SECRET", "")
 PORT = int(os.environ.get("SLICER_PORT", "8765"))
-BIND = os.environ.get("SLICER_BIND", "0.0.0.0")  # 127.0.0.1 when BFF runs on the same host
+BIND = os.environ.get("SLICER_BIND", "0.0.0.0")  # 127.0.0.1 when Pygmy runs on the same host
 MAX_UPLOAD = 100 * 1024 * 1024
 TIMEOUT = 300
 MODEL_EXT = (".stl", ".step", ".stp", ".3mf")
@@ -396,7 +396,7 @@ def _cap_bbs_version(path):
                 z.writestr(info, data)
 
 
-# printer.cfg values BFF may put on a machine preset (Other Klipper printer); anything else is refused.
+# printer.cfg values Pygmy may put on a machine preset (Other Klipper printer); anything else is refused.
 OVERRIDE_KEYS = {"printable_area", "printable_height", "nozzle_diameter", "gcode_flavor", "use_firmware_retraction",
                  "machine_start_gcode", "machine_end_gcode", "machine_max_speed_x", "machine_max_speed_y",
                  "machine_max_speed_z", "machine_max_acceleration_x", "machine_max_acceleration_y",
@@ -553,7 +553,7 @@ def slice_job(model: bytes, filename: str, machine: str, quality: str, filament:
         outdir.mkdir()
         if ext == ".3mf":
             _cap_bbs_version(model_path)
-            if fresh:  # Standard on a 3MF: BFF's profile, not the designer's settings (the user 2026-11-15)
+            if fresh:  # Standard on a 3MF: Pygmy's profile, not the designer's settings (the user 2026-11-15)
                 _drop_project_settings(model_path)
             if copies > 1:
                 _add_instances(model_path, copies)

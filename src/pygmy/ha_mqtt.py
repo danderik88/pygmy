@@ -15,7 +15,7 @@ AVAILABILITY = "pygmy/availability"
 DISCOVERY = "homeassistant"
 PUBLISH_S = 5
 SPEEDS = ("silent", "standard", "sport", "ludicrous")
-OPTIONS = ("auto_recovery", "sound_enable", "filament_tangle_detect", "bff_spaghetti", "bff_spaghetti_pause")
+OPTIONS = ("auto_recovery", "sound_enable", "filament_tangle_detect", "pygmy_spaghetti", "pygmy_spaghetti_pause")
 FANS = ("fan_part", "fan_aux", "fan_chamber")
 READABLE_SLOTS = frozenset(f"{unit}{n}" for unit in "abcd" for n in "1234")
 # AMS units with a heater: the highest drying temperature each one accepts.
@@ -269,7 +269,7 @@ def flat_state(status):
 
 EVENT_TYPES = ("finished", "failed", "error", "spaghetti")
 RUNNING = ("RUNNING", "PAUSE")
-# English in the repo; BFF_HA_LANG=it on the user's CT. House style (2026-11-12): emoji first, the facts, what to do.
+# English in the repo; PYGMY_HA_LANG=it on the user's CT. House style (2026-11-12): emoji first, the facts, what to do.
 TEXT = {
     "en": {"print": "Print", "finished": "✅ {file} finished{dur}{facts}. Clear the plate.",
            "failed": "❌ {file} failed at {progress} %{layer}.", "layer": " (layer {n} of {t})",
@@ -408,9 +408,9 @@ def discovery(alias, name=None, slots=(), units=(), profile=None, lights=()):
                                     "step": 10, "unit_of_measurement": "%", "mode": "slider"}))
     for key, name in (("auto_recovery", "Step loss recovery"), ("sound_enable", "Printer sounds"),
                       ("filament_tangle_detect", "Tangle detection"),
-                      ("bff_spaghetti", "Spaghetti alarm (Pygmy)"),
-                      ("bff_spaghetti_pause", "Pause on spaghetti (Pygmy)")):
-        if options is not None and key not in options and not key.startswith("bff_"):
+                      ("pygmy_spaghetti", "Spaghetti alarm (Pygmy)"),
+                      ("pygmy_spaghetti_pause", "Pause on spaghetti (Pygmy)")):
+        if options is not None and key not in options and not key.startswith("pygmy_"):
             continue
         out.append(("switch", f"opt_{key}", {"name": name, "state_topic": state,
                                              "value_template": f"{{{{ 'ON' if value_json.options.{key} else 'OFF' }}}}",

@@ -16,7 +16,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
-import test_bff_direct as direct_tests  # noqa: E402
+import test_pygmy_direct as direct_tests  # noqa: E402
 
 slicer = server.slicer  # the module server.py imports, so setup() reaches the worker
 
@@ -123,7 +123,7 @@ class SlicerBase(unittest.TestCase):
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
         server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp),
-                          public_url="http://bff", orca_wake_url=None)
+                          public_url="http://pygmy", orca_wake_url=None)
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")

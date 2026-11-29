@@ -28,15 +28,15 @@ class AppAxesTest(unittest.TestCase):
             self.assertEqual(server.shot_parts(1), ([{"type": "image"}], {"photo_url": "u"}))
 
     def test_app_html_sends_app_header(self):
-        self.assertIn('"X-BFF-App": "1"', (ROOT / "src" / "pygmy" / "app.html").read_text())
+        self.assertIn('"X-Pygmy-App": "1"', (ROOT / "src" / "pygmy" / "app.html").read_text())
 
     def test_motion_disclaimer_present(self):
         self.assertIn("the printer doesn't report its position", (ROOT / "src" / "pygmy" / "app.html").read_text())
 
     def test_expert_mode_key_and_default_off(self):
         html = (ROOT / "src" / "pygmy" / "app.html").read_text()
-        self.assertIn("bff.expert", html)
-        self.assertIn('localStorage.getItem("bff.expert") === "1"', html)
+        self.assertIn("pygmy.expert", html)
+        self.assertIn('localStorage.getItem("pygmy.expert") === "1"', html)
 
     def test_expert_mode_popup_text(self):
         html = (ROOT / "src" / "pygmy" / "app.html").read_text()

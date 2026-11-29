@@ -110,17 +110,17 @@ class DismissTest(unittest.TestCase):
 
 
 class SwitchTest(unittest.TestCase):
-    def test_bff_spaghetti_switch_is_saved_per_printer(self):
+    def test_pygmy_spaghetti_switch_is_saved_per_printer(self):
         import server
-        server.tool_set_print_option({"printer": "a1", "option": "bff_spaghetti", "enabled": False})
+        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti", "enabled": False})
         self.assertFalse(server.spaghetti_watch_on("a1"))
-        server.tool_set_print_option({"printer": "a1", "option": "bff_spaghetti", "enabled": True})
+        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti", "enabled": True})
         self.assertTrue(server.spaghetti_watch_on("a1"))
 
 
 class BaselineCapTest(unittest.TestCase):
     def test_print_failing_from_the_first_frame_still_alarms(self):
-        # BFF restarted mid-print with spaghetti already on the plate: the baseline must not learn it as normal.
+        # Pygmy restarted mid-print with spaghetti already on the plate: the baseline must not learn it as normal.
         w = spaghetti.Watch(lambda: "RUNNING", lambda: b"j", lambda j: [["failure", 1.2, []]])
         for _ in range(spaghetti.WARMUP_FRAMES + 5):
             w.tick()
