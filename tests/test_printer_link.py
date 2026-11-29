@@ -261,6 +261,23 @@ class Stale(unittest.TestCase):
         self.assertIn("a1", lines[1])
         self.assertIn(f"nessun dato da {STALE_AFTER_S} s", lines[1])
 
+    def test_no_no_data_line_while_starting(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            self.link.snapshot()  # just started, no report yet: not a disconnect
+            self.assertEqual(buf.getvalue(), "")
+            self.link.feed({"print": {"gcode_state": "IDLE"}})
+            self.link.snapshot()
+        self.assertEqual(buf.getvalue().strip().splitlines(), ["a1: connessa"])
+
+    def test_a_printer_that_never_answers_is_logged_once_after_the_wait(self):
+        buf = io.StringIO()
+        with contextlib.redirect_stderr(buf):
+            self.clock.now += STALE_AFTER_S + 1
+            self.link.snapshot()
+            self.link.snapshot()
+        self.assertEqual(buf.getvalue().strip().splitlines(), [f"a1: nessun dato da {STALE_AFTER_S} s"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -427,6 +427,7 @@ class PrinterLink:
         self.firmware_version = None
         self._stop = False
         self._connected = None
+        self.created = self.clock()  # the first report takes a few seconds: no "no data" line before STALE_S
         self.drops = 0  # Times the link went from connected to disconnected; server.py resets the axes on change.
         self.sequence = 0
         self.ams_serials = {}  # AMS unit id (int) -> {"serial": str|None, "model": str}
@@ -502,7 +503,9 @@ class PrinterLink:
         else:
             snapshot["connected"] = fresh
         reason = self.error if self.cert_refused else (f"nessun dato da {STALE_S} s" if not fresh else None)
-        self._set_connected(snapshot["connected"], reason)
+        starting = self.last_report is None and not self.cert_refused and self.clock() - self.created < STALE_S
+        if not starting:
+            self._set_connected(snapshot["connected"], reason)
         return snapshot
 
     def _set_connected(self, connected, reason):
@@ -511,7 +514,8 @@ class PrinterLink:
         if self._connected and not connected:
             self.drops += 1
         self._connected = connected
-        print(f"{self.alias}: {reason if not connected else 'riconnessa'}", file=sys.stderr)
+        first = self.drops == 0 and connected
+        print(f"{self.alias}: {reason if not connected else 'connessa' if first else 'riconnessa'}", file=sys.stderr)
 
     def maybe_push_stale(self):
         """Ask for a fresh report when the printer has been silent too long."""
