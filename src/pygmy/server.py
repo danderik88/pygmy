@@ -96,7 +96,7 @@ STATUS_FIELDS = (
     "speed_percent", "heatbreak_fan", "print_source", "pressure_advance", "nozzle_diameter",
     "nozzle_type", "wifi_signal", "sd_card", "filament_sensor", "tray_now", "ams_status",
     "firmware_update", "timelapse", "camera_recording", "plate_detection", "diagnostics",
-    "firmware_version",
+    "firmware_version", "nozzles",
 )
 SEVERITY = {0: "non valido", 1: "errore (stampa ferma)", 2: "avviso (stampa in pausa)", 3: "notifica"}
 # Filament-path prompts seen on the real A1: a person has to look or act. Anything else counts as safety.
@@ -347,8 +347,13 @@ def tool_set_light(args):
     return as_text({"printer": args["printer"], "light": light or "all", "on": on})
 
 
+NOTICE_SEVERITIES = (3, 4)  # HMS "common" / "info": a notice (e.g. SD card full), never a fault that blocks the printer
+
+
 def hms_handling(item):
-    return "persona" if (item.get("module"), item.get("code")) in HANDS_ON_HMS else "sicurezza"
+    if (item.get("module"), item.get("code")) in HANDS_ON_HMS:
+        return "persona"
+    return "notifica" if item.get("severity") in NOTICE_SEVERITIES else "sicurezza"
 
 
 ERROR_CODE_WRITES = {}
@@ -424,6 +429,7 @@ def status_dict(args):
     units = onboard.ams_units(raw.get("ams"), raw.get("tray_now"), raw.get("ams_exist_bits"))
     if units:
         result["ams_units"] = units
+    name_slots(args["printer"], (result.get("ams") or []) + [sl for u in units or [] for sl in u.get("slots") or []])
     result["spaghetti_engine"] = SPAGHETTI_RUNNING
     result["options"] = {**(result.get("options") or {}), "pygmy_spaghetti": spaghetti_watch_on(args["printer"]),
                          "pygmy_spaghetti_pause": spaghetti_pause_on(args["printer"])}
@@ -815,8 +821,9 @@ def blocked_reason(action, raw):
     allowed = ACTIONS[action]["from"]
     if allowed and raw.get("state") not in allowed:
         return f"Not possible while the printer is {raw.get('state')}"
-    if action == "start" and raw.get("hms_errors"):
-        details = "; ".join(str(e.get("description") or e.get("code")) for e in raw["hms_errors"])
+    faults = [e for e in raw.get("hms_errors") or [] if e.get("severity") not in NOTICE_SEVERITIES]
+    if action == "start" and faults:
+        details = "; ".join(str(e.get("description") or e.get("code")) for e in faults)
         return f"The printer reports HMS errors: {details}"
     return None
 
@@ -1759,6 +1766,8 @@ def orca_cloud_sync():
 def watch_orca_cloud():
     while True:
         time.sleep(ORCA_CLOUD_EVERY_S)
+        if not slicer.configured():  # no slicer on this install: nothing to sync, nothing to log
+            continue
         try:
             orca_cloud_sync()
         except Exception as err:  # the slicer may be down: try again next round
@@ -2654,9 +2663,74 @@ def user_spool_entries(alias):
     return out
 
 
+def studio_presets_path():
+    """The user's Bambu Studio filament presets, by the id the printer reports (P...): one set for every printer."""
+    return Path(os.environ["STATE_DIRECTORY"]) / "studio_filaments.json"
+
+
+def studio_entries():
+    try:
+        entries = json.loads(studio_presets_path().read_text())
+    except (KeyError, OSError, ValueError):
+        return []
+    return [e for e in entries.values() if isinstance(e, dict)] if isinstance(entries, dict) else []
+
+
+def studio_preset(text):
+    """One catalog entry from a Bambu Studio user filament preset (.json), or None when it is not one."""
+    try:
+        data = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    fid, name = (data.get("filament_id"), data.get("name")) if isinstance(data, dict) else (None, None)
+    if not isinstance(fid, str) or not fid or not isinstance(name, str) or not name:
+        return None
+
+    def first(key):
+        v = data.get(key)
+        return v[0] if isinstance(v, list) and v else v
+
+    def temp(key, default):
+        try:
+            return int(float(first(key)))
+        except (TypeError, ValueError):
+            return default
+    return {"id": fid, "name": name.split(" @")[0].strip(), "vendor": first("filament_vendor") or "Bambu Studio",
+            "type": first("filament_type") or None, "min": temp("nozzle_temperature_range_low", 190),
+            "max": temp("nozzle_temperature_range_high", 230), "models": "all"}
+
+
+def tool_studio_presets(args):
+    """Add the user's Bambu Studio filament presets (the .json files' text), so slots set from Studio get a name."""
+    files = args.get("files")
+    if not isinstance(files, list) or not files:
+        raise ToolError("Choose your Bambu Studio filament preset files (.json)")
+    found = [e for e in (studio_preset(t) for t in files[:500]) if e]
+    if not found:
+        raise ToolError("None of these files is a Bambu Studio filament preset: they have no filament_id. "
+                        "Pick the .json files in Bambu Studio's user/<id>/filament/base folder")
+    current = {e["id"]: e for e in studio_entries()}
+    current.update({e["id"]: e for e in found})
+    path = studio_presets_path()
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(current))
+    tmp.replace(path)
+    return as_text({"added": len(found), "total": len(current), "skipped": len(files) - len(found)})
+
+
 def spool_entries(alias):
-    """Catalog entries a spool of this printer can be set to: the user's Orca filaments come first, on any printer."""
-    return user_spool_entries(alias) + spool_catalog()
+    """Catalog entries a spool of this printer can be set to: the user's Orca filaments come first, on any printer,
+    then the Bambu Studio presets the user added."""
+    return user_spool_entries(alias) + studio_entries() + spool_catalog()
+
+
+def name_slots(alias, slots):
+    """Slots set by hand carry only a profile id: give them the name of that profile, if Pygmy knows it."""
+    missing = [sl for sl in slots if isinstance(sl, dict) and not sl.get("name") and sl.get("profile_id")]
+    if missing:
+        names = {e["id"]: e["name"] for e in spool_entries(alias)}
+        for sl in missing:
+            sl["name"] = names.get(sl["profile_id"])
 
 
 def catalog_name(profile_id):
@@ -3494,7 +3568,7 @@ def optional_axes(**extra):
 
 
 TOOLS = {
-    "status": (tool_status, "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo.", schema(), False),
+    "status": (tool_status, "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo; notifica = solo informazione (es. scheda SD piena), non blocca la stampante.", schema(), False),
     "list_printers": (tool_list_printers, "Elenco delle stampanti gestite da Pygmy: alias, nome e modello. Nessun access code.", {"type": "object", "properties": {}, "required": []}, False),
     "orca_cloud": (tool_orca_cloud, "Account Orca Cloud, uno solo per tutte le stampanti: stato e accesso con Google, Apple, GitHub o email. Fornisce filamenti e processi; la macchina resta quella della stampante. Azioni: status, login, login_paste, login_done, logout.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Ignorato: l'account e' globale"}, "action": {"type": "string", "enum": ["status", "login", "login_paste", "login_done", "logout"]}, "provider": {"type": "string", "enum": ["google", "apple", "github", "email"]}, "email": {"type": "string"}, "password": {"type": "string"}, "url": {"type": "string", "description": "Indirizzo incollato dall'utente dopo l'accesso nel browser"}}, "required": [], "additionalProperties": False}, True),
     "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo.", schema(), False),
@@ -4394,6 +4468,7 @@ APP_TOOLS = {
     "rename_printer": (tool_rename_printer, "", {}, True),
     "orca_profiles": (tool_orca_profiles, "", {}, True),
     "orca_cloud": (tool_orca_cloud, "", {}, True),
+    "studio_presets": (tool_studio_presets, "", {}, True),
     "set_access_code": (tool_set_access_code, "", {}, True),
     "remove_printer": (tool_remove_printer, "", {}, True),
     "set_expert": (tool_set_expert, "", {}, True),

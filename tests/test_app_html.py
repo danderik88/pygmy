@@ -10,7 +10,8 @@ class AppHtml(unittest.TestCase):
         for id_ in ("step1", "step2", "step3", "step4", "queue", "filesview"):
             self.assertIn(f'id="{id_}"', PAGE)
         self.assertNotIn("Thingiverse", PAGE)
-        self.assertNotIn("Bambu", PAGE)
+        # Naming the product that made a file or preset is fine (the user 2026-11-29); Bambu as Pygmy's branding is not.
+        self.assertNotIn("Bambu", PAGE.replace("Bambu Studio", ""))
 
 
 if __name__ == "__main__":

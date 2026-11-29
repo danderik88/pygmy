@@ -1599,6 +1599,17 @@ async function putFile(path, f) {
   if (!resp.ok) throw new Error(en(body.errore || ""));
   return body;
 }
+// Bambu Studio presets: the names of the user's own filament presets, read from the files they pick.
+document.addEventListener("change", async e => {
+  if (e.target.id !== "studiofiles") return;
+  const files = [...e.target.files]; e.target.value = "";
+  if (!files.length) return;
+  try {
+    const r = await rpc("studio_presets", { files: await Promise.all(files.map(f => f.text())) }, false);
+    toast(`${r.added} preset${r.added === 1 ? "" : "s"} added` + (r.skipped ? `, ${r.skipped} skipped (not a filament preset)` : ""));
+  } catch (err) { toast(err.message); }
+});
+
 $("mfile").onchange = async () => {
   const f = $("mfile").files[0]; $("mfile").value = ""; if (!f) return;
   if (f.size > 100 * 1024 * 1024) return toast("File too big: 100 MB max");
@@ -2609,7 +2620,10 @@ function paintOpts() {
       : "")
     + sec("devs", "Devices", devs ? String(devs.filter(d => !d.builtin).length) : "", devOptions())
     + sec("orca", "Orca Cloud", cloudStatus ? (cloudStatus.logged_in ? "signed in" : "not signed in") : "",
-        `<div class="row"><span>OrcaSlicer filaments and print profiles</span><button class="btn" data-orca-sheet>Open</button></div>`);
+        `<div class="row"><span>OrcaSlicer filaments and print profiles</span><button class="btn" data-orca-sheet>Open</button></div>`)
+    + sec("studio", "Bambu Studio presets", "",
+        `<p class="note">Spools set in Bambu Studio with your own filament presets show only the material. Pick the preset files once and Pygmy shows their names: in Bambu Studio's folder, user → your id → filament → base, select all the .json files.</p>`
+        + `<label class="btn" style="text-align:center">Choose preset files<input id="studiofiles" type="file" accept=".json,application/json" multiple hidden></label>`);
   // A build without MakerWorld sign-in says available: false; the comment keeps the box "painted"
   $("mwrows").innerHTML = mwStatus && mwStatus.available === false ? "<!-- no MakerWorld -->"
     : sec("mw", "MakerWorld", mwStatus ? (mwStatus.logged_in ? "signed in" : "not signed in") : "", mwOptions());

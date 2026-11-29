@@ -124,6 +124,14 @@ class McpTest(unittest.TestCase):
         self.assertEqual(server.hms_handling({"module": 7, "code": "0x9999"}), "sicurezza")
         self.assertEqual(server.hms_handling({"module": 3, "code": "0x8007"}), "sicurezza")
 
+    def test_hms_notice_does_not_block_start(self):
+        sd_full = {"module": 5, "code": "0x30004", "severity": 3, "description": "SD card full"}
+        self.assertEqual(server.hms_handling(sd_full), "notifica")
+        raw = {"connected": True, "state": "FINISH", "hms_errors": [sd_full]}
+        self.assertIsNone(server.blocked_reason("start", raw))
+        raw["hms_errors"].append({"module": 3, "code": "0x10001", "severity": 1, "description": "fault"})
+        self.assertIn("fault", server.blocked_reason("start", raw))
+
     def test_camera_returns_jpeg_without_token(self):
         data, result = self.call("camera_snapshot")
         self.assertEqual(result["content"][0]["type"], "image")

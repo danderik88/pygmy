@@ -209,7 +209,7 @@ def flat_state(status):
                                          "profile_id": slot.get("profile_id")}
     # Errors that need someone, minus the filament prompts the printer handles with the user at it.
     flat["alarm"] = next((a.get("description") or "error" for a in status.get("attention") or []
-                          if isinstance(a, dict) and a.get("handling") != "persona"), None)
+                          if isinstance(a, dict) and a.get("handling") not in ("persona", "notifica")), None)
     spool = status.get("spool") or {}
     color = str(spool.get("color") or "")[:6]
     flat["spool_material"], flat["spool_color"] = spool.get("material"), f"#{color}" if color else None

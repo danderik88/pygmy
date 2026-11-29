@@ -267,13 +267,32 @@ def map_nozzle_type(value):
     return value
 
 
+def unpack_temp(value):
+    """(current, target) of an H2D temperature, packed as target << 16 | current; (None, None) when missing."""
+    value = as_int(value)
+    return (None, None) if value is None else (value & 0xFFFF, value >> 16)
+
+
+def tray_index(snow):
+    """The tray_now-style index of an H2D extruder source: AMS u slot s -> u*4+s, an AMS HT -> its id,
+    an external holder -> 254, nothing loaded (0xFEFF) -> 255."""
+    unit, slot = snow >> 8, snow & 0xFF
+    if snow == 0xFEFF:
+        return 255
+    if unit >= 254:
+        return 254
+    return unit if unit >= 128 else unit * 4 + slot
+
+
 def to_snapshot(raw, firmware_version=None):
     temperature = {"bed": "bed_temper", "bed_target": "bed_target_temper",
                    "nozzle": "nozzle_temper", "nozzle_target": "nozzle_target_temper"}
     temps = {name: raw[key] for name, key in temperature.items() if key in raw}
     temps["nozzle_heating"] = 0 < (temps.get("nozzle_target") or 0) and (temps.get("nozzle") or 0) < temps["nozzle_target"]
     ams = raw.get("ams") if isinstance(raw.get("ams"), dict) else {}
-    vt_tray = raw.get("vt_tray")
+    # H2D: no vt_tray, its external holders (ids 254, 255) come as vir_slot.
+    # ponytail: only seen empty on a real H2D; assumed to carry the same tray fields as vt_tray.
+    vt_tray = raw.get("vt_tray") or raw.get("vir_slot")
     lights = light_entries(raw)
     progress = raw.get("mc_percent")
     hf = as_int(raw.get("home_flag")) or 0
@@ -286,17 +305,35 @@ def to_snapshot(raw, firmware_version=None):
     if isinstance(nozzle_type, str) and re.fullmatch(r"[A-Z]{2}\d{2}", nozzle_type):
         nozzle["nozzle_code"] = nozzle_type
     nozzles = [nozzle]
+    tray_now = as_int(ams.get("tray_now"))
     device = raw.get("device") if isinstance(raw.get("device"), dict) else {}
     # H2D (dual nozzle) reports each extruder under device.nozzle / device.extruder and the chamber under device.ctc.
     listed = (device.get("nozzle") or {}).get("info")
     if isinstance(listed, list) and len(listed) > 1:
-        heads = {h.get("id"): h.get("temp") for h in (device.get("extruder") or {}).get("info") or [] if isinstance(h, dict)}
-        nozzles = [{"nozzle_type": map_nozzle_type(n.get("type")), "nozzle_diameter": str(n.get("diameter")),
-                    **({"nozzle_code": n["type"]} if re.fullmatch(r"[A-Z]{2}\d{2}", str(n.get("type"))) else {}),
-                    "temp": heads.get(n.get("id"))} for n in listed if isinstance(n, dict)]
+        extruder = device.get("extruder") or {}
+        heads = {h.get("id"): h for h in extruder.get("info") or [] if isinstance(h, dict)}
+        # extruder.state bits 4-7 = the extruder in use (0 right, 1 left); seen live on an H2D, 2026-11-28.
+        active_id = (as_int(extruder.get("state")) or 0) >> 4 & 0xF
+        nozzles = []
+        for n in listed:
+            if not isinstance(n, dict):
+                continue
+            head = heads.get(n.get("id")) or {}
+            current, target = unpack_temp(head.get("temp"))
+            nozzles.append({"nozzle_type": map_nozzle_type(n.get("type")), "nozzle_diameter": str(n.get("diameter")),
+                            **({"nozzle_code": n["type"]} if re.fullmatch(r"[A-Z]{2}\d{2}", str(n.get("type"))) else {}),
+                            "id": n.get("id"), "temp": current, "target": target, "active": n.get("id") == active_id})
+        active = heads.get(active_id) or {}
+        current, target = unpack_temp(active.get("temp"))
+        if current is not None:  # nozzle_temper follows the idle extruder on the H2D: use the one printing
+            temps.update(nozzle=current, nozzle_target=target,
+                         nozzle_heating=0 < target and current < target)
+        source = as_int(active.get("snow"))
+        if source is not None:  # snow = ams_id << 8 | slot; tray_now alone is only the slot number here
+            tray_now = tray_index(source)
     chamber = raw.get("chamber_temper")
     if chamber is None:
-        chamber = ((device.get("ctc") or {}).get("info") or {}).get("temp")
+        chamber = unpack_temp(((device.get("ctc") or {}).get("info") or {}).get("temp"))[0]
     return {
         "state": raw.get("gcode_state"),
         "subtask_name": raw.get("subtask_name"),
@@ -316,7 +353,7 @@ def to_snapshot(raw, firmware_version=None):
         "stage": as_int(raw.get("stg_cur")),  # What the printer is doing now: homing, heating bed...
         "prepare_percent": as_int(raw.get("gcode_file_prepare_percent")),  # Download of the job file.
         "ams": [{**u, **drying_fields(u)} if isinstance(u, dict) else u for u in ams.get("ams") or []],
-        "tray_now": as_int(ams.get("tray_now")),
+        "tray_now": tray_now,
         "ams_exist_bits": ams.get("tray_exist_bits"),  # the inlet sensors: a slot can hold filament with no data
         "vt_tray": [vt_tray] if isinstance(vt_tray, dict) else vt_tray or [],
         "fans": {"part": fan_pct(raw.get("cooling_fan_speed")), "aux": fan_pct(raw.get("big_fan1_speed")),

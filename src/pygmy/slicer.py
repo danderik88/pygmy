@@ -53,6 +53,8 @@ def available():
 
 def _orca_call(method, path, body=None, timeout=30.0):
     """(status, bytes) from slicerd's Orca Cloud routes. SliceError when the slicer is not reachable."""
+    if not configured():
+        raise SliceError("No slicer service configured: Orca Cloud needs it (PYGMY_SLICER_URL and PYGMY_SLICER_SECRET)")
     req = urllib.request.Request(URL + path, method=method,
                                  data=None if body is None else json.dumps(body).encode(),
                                  headers={"Authorization": "Bearer " + SECRET, "Content-Type": "application/json"})

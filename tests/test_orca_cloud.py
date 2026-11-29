@@ -129,6 +129,12 @@ class CloudTool(unittest.TestCase):
             got = json.loads(server.tool_orca_cloud({})[-1]["text"])
         self.assertEqual(got, self.EMPTY)
 
+    def test_without_a_slicer_it_says_why(self):
+        with mock.patch.object(server.slicer, "URL", ""), mock.patch.object(server.slicer, "SECRET", ""):
+            with self.assertRaises(server.ToolError) as caught:
+                server.tool_orca_cloud({})
+        self.assertIn("No slicer service configured", str(caught.exception))
+
     def test_status_syncs_when_signed_in_then_reports_the_counts(self):
         server.cloud_bundle_path().parent.mkdir(parents=True, exist_ok=True)
         server.cloud_bundle_path().write_text(json.dumps({"filaments": {"My PLA": {}},
