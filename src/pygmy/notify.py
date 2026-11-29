@@ -152,6 +152,8 @@ def send_push(db, title, body, url, image=None):
         with SETTINGS_LOCK:
             put(db, "push_subs", [s for s in get(db, "push_subs") or []
                                    if not (isinstance(s, dict) and s.get("id") in gone)])
+    if sent:
+        print(f'notify: push "{title}" sent to {sent} device(s)', file=sys.stderr)
     return sent
 
 

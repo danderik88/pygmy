@@ -68,6 +68,10 @@ It prints the link at the end. Update: `cd pygmy && git pull && sudo ./install.s
 > **Raspberry Pi and other ARM computers: no Print now.** OrcaSlicer has no Linux ARM build, so Pygmy cannot slice
 > there. Everything else works. To print from the app, use an x86 computer (an Intel N100 mini PC costs about the same).
 
+**Where to run it:** a mini PC or home server with Docker is the recommended host. A Raspberry Pi that already runs
+Klipper can work, but it is strongly discouraged: the camera and spaghetti detection compete with Klipper for
+CPU and can stutter or stop your prints.
+
 The first install takes about 5 minutes: it also downloads OrcaSlicer, which Print now uses to slice, so there is nothing else to install. Tested from scratch on Proxmox VE 9, Debian 13, Ubuntu 25.04 and Debian 13
 arm64. Docker Desktop (Mac, Windows) is not tested: use a Linux VM there.
 
