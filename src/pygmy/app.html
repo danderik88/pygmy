@@ -2324,7 +2324,9 @@ const env = () => (last && last.motion) || A1_ENV;
 let jstep = 10;
 function posLine(s) {
   const ax = s.axes || {}, p = ax.pos || {};
-  $("pos").textContent = !ax.homed ? "Not homed: Home all first" : p.z == null ? "Homed · position unknown" : `X ${p.x}  Y ${p.y}  Z ${p.z}`;
+  // These printers report no XY and screen moves leave no trace in MQTT (A1 capture 2026-11-30): this is Pygmy's own idea of the position.
+  $("pos").textContent = !ax.homed ? "Not homed: Home all first" : p.z == null ? "Homed · position unknown"
+    : `Position per Pygmy: X ${p.x}  Y ${p.y}  Z ${p.z} · moved it from the printer screen? Home XY first`;
 }
 const stepOpts = () => opts("jstep", [1, 10, 50], jstep, x => x + " mm");
 stepOpts();
@@ -2346,7 +2348,8 @@ $("jog").onclick = e => {
   if (!ax.homed) return toast("Home all axes first");
   const E = env();
   // First move after homing: Z is unknown, so go to the model's first pose with confirmation.
-  if (p.z == null) { busyUntil = Date.now() + 500; return confirmMove("First move", { x: E.first.x, y: E.first.y, z: E.first.z }); }
+  if (p.z == null) return ask("Go to the start position first?", { text: `After Home the head first goes to X ${E.first.x} Y ${E.first.y} Z ${E.first.z}; from there each tap moves ${jstep} mm.` },
+    "Go", false, () => { busyUntil = Date.now() + 500; confirmMove("First move", { x: E.first.x, y: E.first.y, z: E.first.z }); });
   const a = b.dataset.a, [lo, hi] = E[a], v = Math.min(hi, Math.max(lo, p[a] + b.dataset.d * jstep));
   if (v === p[a]) return toast("Limit reached");
   if (a === "z" && v < 1) return toast("Z can't go below 1 mm");

@@ -1955,8 +1955,15 @@ ENVELOPES = {
     # A1 mini, 2026-11-13: Orca profile 180x180x180, no bed_exclude_area, bed slinger.
     "A1M": {"x": (0, 180), "y": (0, 180), "z": (0, 180), "safe": None, "keep_out": None,
             "first": {"x": 90, "y": 90, "z": 10}},
+    # H2D, 2026-11-30, from Bambu Studio's "Bambu Lab H2D 0.4 nozzle" profile, no test on the printer:
+    # extruder_printable_area left 0-325, right 25-350 (Y 0-320), heights 320/325. X is the span both nozzles
+    # reach and Z the lower height, so a move is safe whichever nozzle is active. wrapping_exclude_area
+    # (145-256, 310-326) is kept out with a 2 mm margin. CoreXY: the bed moves in Z and is always under the nozzle.
+    # ponytail: profile-derived; Expert stays locked (not in TESTED_MODELS) until PYGMY_EXPERT_MODELS=O1D on a real H2D.
+    "H2D": {"x": (25, 325), "y": (0, 320), "z": (0, 320), "safe": None, "keep_out": (143, 308, 258, 320),
+            "first": {"x": 175, "y": 160, "z": 10}, "bed_z": True},
 }
-MODEL_ENVELOPE = {"N2S": "A1", "N1": "A1M", "C11": "P1", "C12": "P1"}
+MODEL_ENVELOPE = {"N2S": "A1", "N1": "A1M", "C11": "P1", "C12": "P1", "O1D": "H2D"}
 # Envelopes whose home_flag bits (X, Y, Z) are verified: there homed comes from the printer, not from Pygmy.
 HOME_FLAG_ENVELOPES = {"P1"}
 MOTION_BLOCKED = ("RUNNING", "PAUSE", "PREPARE", "SLICING")
