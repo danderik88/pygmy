@@ -842,6 +842,12 @@ async function webrtcStart() {
     return "aborted";
   }
 }
+// iOS left the popup image frozen until the phone was rotated (2026-11-30): a fresh <img> per frame forces the repaint.
+function xyzFrame(url, own = false) {
+  const old = $("xyzcam"), img = old.cloneNode();
+  img.onload = () => { old.replaceWith(img); if (own && old.src.startsWith("blob:")) URL.revokeObjectURL(old.src); };
+  img.src = url;
+}
 async function camera() {
   if (token && !document.hidden) {
     if (camKind === null) await camInfo();
@@ -851,7 +857,7 @@ async function camera() {
         const r = await fetch("/camera/" + PRINTER, { headers: { "Authorization": "Bearer " + token } });
         if (r.ok) {
           const url = URL.createObjectURL(await r.blob()), img = $("cam"), old = img.src;
-          img.src = url; $("xyzcam").src = url; if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+          img.src = url; xyzFrame(url); if (old.startsWith("blob:")) URL.revokeObjectURL(old);
           camAt = Date.now(); $("cammsg").hidden = true;
         } else if (r.status === 401) askToken();
       } catch (e) {}
@@ -860,12 +866,13 @@ async function camera() {
     if (pc && !$("xyz").hidden) {
       try {
         const r = await fetch("/camera/" + PRINTER, { headers: { "Authorization": "Bearer " + token } });
-        if (r.ok) $("xyzcam").src = URL.createObjectURL(await r.blob());
+        if (r.ok) { const u = URL.createObjectURL(await r.blob()); xyzFrame(u, true); }
       } catch (e) {}
     }
   }
   $("camage").textContent = camAt ? Math.round((Date.now() - camAt) / 1000) + " s ago" : "–";
-  setTimeout(camera, 2500);
+  // XYZ popup open: ask every second, so a jog shows within about one camera frame (the A1 sends one every 2-3 s).
+  setTimeout(camera, $("xyz").hidden ? 2500 : 1000);
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) stopWebrtc(); });
 
