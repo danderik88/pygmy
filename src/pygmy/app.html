@@ -100,6 +100,7 @@ button.tile { cursor: pointer; } button.tile:active { box-shadow: inset 0 0 0 1p
 .btn { border-radius: 14px; padding: 14px; font-size: 15px; font-weight: 500; border: 1px solid color-mix(in srgb, var(--accent) 50%, var(--line)); background: var(--panel); cursor: pointer; }
 .btn:disabled { opacity: .4; cursor: default; }
 .btn.stop { color: var(--bad); } .btn.primary { background: var(--accent-deep); border-color: var(--accent-deep); color: #fff; }
+html:has(.sheet:not([hidden])) { overflow: hidden; } /* an open sheet freezes the page under it */
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: grid; align-items: end; z-index: 20; }
 .sheet > div { background: var(--panel); border-radius: 20px 20px 0 0; padding: 20px max(16px, env(safe-area-inset-right)) calc(20px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   display: flex; flex-direction: column; gap: 14px; max-width: 480px; width: 100%; margin: 0 auto;
@@ -941,8 +942,21 @@ $("stop").onclick = () => act(async () => ask("Stop the print?", await rpc("prep
 $("cno").onclick = () => { $("confirm").hidden = true; onYes = null; };
 // A tap on the dark backdrop closes a sheet (and cancels a pending confirmation); the key sheet stays until saved.
 for (const sh of document.querySelectorAll(".sheet")) sh.addEventListener("click", e => {
+  if (sh.dataset.swiped) return delete sh.dataset.swiped;
   if (e.target === sh && sh.id !== "login") { sh.hidden = true; if (sh.id === "confirm") onYes = null; if (sh.id === "warn") loadFil(); }
 });
+// A swipe on the backdrop scrolls the sheet, never the page under it (the user).
+for (const sh of document.querySelectorAll(".sheet")) {
+  let y = null;
+  sh.addEventListener("touchstart", e => { y = e.target === sh ? e.touches[0].clientY : null; delete sh.dataset.swiped; }, { passive: true });
+  sh.addEventListener("touchmove", e => {
+    if (e.target !== sh) return;
+    e.preventDefault();
+    if (y == null || e.touches.length > 1) return;
+    const ny = e.touches[0].clientY;
+    sh.firstElementChild.scrollTop += y - ny; y = ny; sh.dataset.swiped = "1";
+  }, { passive: false });
+}
 $("cyes").onclick = () => { $("confirm").hidden = true; const f = onYes; onYes = null; if (f) f(); };
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
