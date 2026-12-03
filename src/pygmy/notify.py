@@ -138,7 +138,8 @@ def send_push(db, title, body, url, image=None):
         for attempt in (1, 2):  # one retry, then give up on this alert for this device
             try:
                 webpush(subscription_info=entry["sub"], data=data, vapid_private_key=vapid,
-                        vapid_claims=dict(claims), ttl=3600, timeout=10)
+                        vapid_claims=dict(claims), ttl=3600, timeout=10,
+                        headers={"Urgency": "high"})  # a locked iPhone holds normal ones for minutes (#7)
                 sent += 1
                 break
             except Exception as err:  # WebPushException, and network errors from requests

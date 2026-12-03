@@ -300,6 +300,16 @@ class ReviewFixes(unittest.TestCase):
             notify.send_push(db, "Delta", "done", "/app")
         self.assertTrue(seen and all("localhost" not in s and s.startswith(("mailto:", "https://")) for s in seen))
 
+    def test_push_urgency_high(self):
+        # Issue #7: without it a locked iPhone held the alert for minutes.
+        db = memdb()
+        self.two_subs(db)
+        seen = []
+        with mock.patch.object(notify, "webpush", lambda **kw: seen.append(kw.get("headers"))):
+            notify.send_push(db, "Delta", "done", "/app")
+        self.assertEqual(seen, [{"Urgency": "high"}] * 2)
+        self.assertIsNot(seen[0], seen[1])
+
     def test_offline_at_boot_is_silent(self):
         p = Presence()
         self.assertEqual([p.update(False, 0), p.update(False, 300), p.update(True, 400)], [None, None, None])

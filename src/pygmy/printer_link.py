@@ -223,9 +223,11 @@ def error_catalogue():
     return _CATALOGUE[1]
 
 
-def decode_faults(raw):
+def decode_faults(raw, model=None):
+    """`model`: the first three characters of the serial, for that model's own codes and wording (issue #8)."""
     faults, seen = [], set()
     catalogue = error_catalogue()
+    own = (catalogue.get("models") or {}).get(model) or {}
     hms = raw.get("hms")
     for item in hms if isinstance(hms, list) else []:
         attr, code = as_int(item.get("attr")) or 0, as_int(item.get("code")) or 0
@@ -234,14 +236,16 @@ def decode_faults(raw):
             continue
         seen.add((group, code & 0xFFFF))
         shown = hms_text(attr, code)
-        described = HMS_TEXT.get(shown) or (catalogue.get("hms") or {}).get(f"{attr:08X}{code:08X}")
+        described = (HMS_TEXT.get(shown) or (own.get("hms") or {}).get(f"{attr:08X}{code:08X}")
+                     or (catalogue.get("hms") or {}).get(f"{attr:08X}{code:08X}"))
         faults.append(fault((attr >> 24) & 0xFF, code, attr, f"{attr:08X}{code:08X}", (code >> 16) & 0xFFFF,
                             f"{described} (HMS {shown})" if described else
                             f"Unknown printer warning (HMS {shown}): see the printer screen for what it asks"))
     print_error = as_int(raw.get("print_error")) or 0
     group, error = (print_error >> 16) & 0xFFFF, print_error & 0xFFFF
     if error >= FIRST_REAL_ERROR and (group, error) not in USER_ACTION_CODES and (group, error) not in seen:
-        described = PRINT_ERRORS.get(print_error) or (catalogue.get("error") or {}).get(f"{print_error:08X}")
+        described = (PRINT_ERRORS.get(print_error) or (own.get("error") or {}).get(f"{print_error:08X}")
+                     or (catalogue.get("error") or {}).get(f"{print_error:08X}"))
         faults.append(fault(group >> 8, error, print_error, f"{print_error:08X}",
                             description=f"{described} (print_error 0x{print_error:08X})" if described
                             else f"Unknown printer error (print_error 0x{print_error:08X}): "
@@ -284,7 +288,7 @@ def tray_index(snow):
     return unit if unit >= 128 else unit * 4 + slot
 
 
-def to_snapshot(raw, firmware_version=None):
+def to_snapshot(raw, firmware_version=None, model=None):
     temperature = {"bed": "bed_temper", "bed_target": "bed_target_temper",
                    "nozzle": "nozzle_temper", "nozzle_target": "nozzle_target_temper"}
     temps = {name: raw[key] for name, key in temperature.items() if key in raw}
@@ -348,7 +352,7 @@ def to_snapshot(raw, firmware_version=None):
         "speed_level": raw.get("spd_lvl"),
         "chamber_light": lights[0]["on"],
         "lights": lights,
-        "hms_errors": decode_faults(raw),
+        "hms_errors": decode_faults(raw, model),
         "print_error": as_int(raw.get("print_error")) or 0,
         "stage": as_int(raw.get("stg_cur")),  # What the printer is doing now: homing, heating bed...
         "prepare_percent": as_int(raw.get("gcode_file_prepare_percent")),  # Download of the job file.
@@ -486,7 +490,7 @@ class PrinterLink:
 
     def snapshot(self):
         with self.lock:
-            snapshot = to_snapshot(json.loads(json.dumps(self.raw)), self.firmware_version)
+            snapshot = to_snapshot(json.loads(json.dumps(self.raw)), self.firmware_version, (self.serial or "")[:3] or None)
             for unit in snapshot.get("ams") or []:
                 try:
                     uid = int(unit.get("id"))
