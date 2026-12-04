@@ -228,6 +228,11 @@ def decode_faults(raw, model=None):
     faults, seen = [], set()
     catalogue = error_catalogue()
     own = (catalogue.get("models") or {}).get(model) or {}
+    actions = catalogue.get("actions") or {}
+
+    def actions_for(key):
+        return list((actions.get(model) or {}).get(key) or (actions.get("default") or {}).get(key) or [])
+
     hms = raw.get("hms")
     for item in hms if isinstance(hms, list) else []:
         attr, code = as_int(item.get("attr")) or 0, as_int(item.get("code")) or 0
@@ -240,7 +245,8 @@ def decode_faults(raw, model=None):
                      or (catalogue.get("hms") or {}).get(f"{attr:08X}{code:08X}"))
         faults.append(fault((attr >> 24) & 0xFF, code, attr, f"{attr:08X}{code:08X}", (code >> 16) & 0xFFFF,
                             f"{described} (HMS {shown})" if described else
-                            f"Unknown printer warning (HMS {shown}): see the printer screen for what it asks"))
+                            f"Unknown printer warning (HMS {shown}): see the printer screen for what it asks")
+                      | {"actions": actions_for(f"{attr:08X}{code:08X}")})
     print_error = as_int(raw.get("print_error")) or 0
     group, error = (print_error >> 16) & 0xFFFF, print_error & 0xFFFF
     if error >= FIRST_REAL_ERROR and (group, error) not in USER_ACTION_CODES and (group, error) not in seen:
@@ -249,7 +255,8 @@ def decode_faults(raw, model=None):
         faults.append(fault(group >> 8, error, print_error, f"{print_error:08X}",
                             description=f"{described} (print_error 0x{print_error:08X})" if described
                             else f"Unknown printer error (print_error 0x{print_error:08X}): "
-                                 "see the printer screen for what it asks"))
+                                 "see the printer screen for what it asks")
+                      | {"actions": actions_for(f"{print_error:08X}")})
     return faults
 
 

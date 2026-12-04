@@ -33,7 +33,7 @@
   P.a1mini.progress = 0; P.a1mini.state = "IDLE";
   const added = {};
   const get = a => P[a] || added[a] || P.a1;  // a stale saved printer falls back to the A1
-  let requests = [{ id: 7, url: "https://makerworld.com/models/sample-phone-stand", status: "working", note: null, plates: [1], plate_index: 0, file_name: null }];
+  let requests = [{ id: 7, url: "https://www.printables.com/model/1-sample-phone-stand", status: "working", note: null, plates: [1], plate_index: 0, file_name: null }];
   const files = [{ file_id: 11, name: "Cable_clip.gcode.3mf", filament: "PLA", nozzle: "0.4", time_s: 1440, weight_g: 6.2, plate: "Textured PEI Plate" }];
   const plate = { a1: "Textured PEI Plate", a1mini: "Textured PEI Plate", p1s: "Textured PEI Plate", p2s: "Textured PEI Plate" };
   let speed = 1, found = false;
@@ -121,7 +121,7 @@
       return photos && photos.length ? photos[0] : "data:image/svg+xml," + encodeURIComponent(bedSvg(get(a)));
     },
     askPlate() {
-      requests = [{ id: requests.length + 8, url: "https://makerworld.com/models/sample-hook", status: "blocked",
+      requests = [{ id: requests.length + 8, url: "https://www.printables.com/model/2-sample-hook", status: "blocked",
                     note: "Which plate is on the printer?", plates: [1], plate_index: 0, file_name: null }, ...requests];
     },
   };
@@ -200,7 +200,7 @@
     camera_urls: a => ({ kind: "jpeg", rtsp: "rtsp://pygmy:demo@pygmy.local:8554/" + a }),
     camera_webrtc: () => { throw new Error("This printer has no video stream"); },
     print_requests: () => ({ requests }), ready_files: () => ({ files }),
-    slice_request: slice, plate_preview: preview, mw_status: () => ({ available: false }),
+    slice_request: slice, plate_preview: preview,
     queue_list: () => ({ jobs: [] }),  // ponytail: an empty queue; the simulator does not model queued jobs
     ams_dry: (a, x) => {
       const u = get(a).units.find(v => v.unit === x.unit); if (!u || !u.can_dry) throw new Error("This AMS cannot dry");

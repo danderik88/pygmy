@@ -1,4 +1,4 @@
-"""Task 7: Print now Standard/Custom sheet, MakerWorld code popup, upload query on the server."""
+"""Task 7: Print now Standard/Custom sheet, upload query on the server."""
 import json
 import re
 import shutil
@@ -74,15 +74,13 @@ class PrinterInfoOrcaCad(unittest.TestCase):
 class AppPage(unittest.TestCase):
     def test_print_settings_needles(self):
         for text in ("Customize", "Set this spool in Filament first", "Send to Orca-Cad", "Re-orient",
-                     "MakerWorld code", 'id="pspool"', 'id="pcustomrows"', 'id="mwlogin"'):
+                     'id="pspool"', 'id="pcustomrows"'):
             self.assertIn(text, PAGE)
-        for text in ("Print settings", "Print now", "3MF files keep the designer's orientation",
-                     "MakerWorld needs a code sent to your email.", "Signed in as", "Not signed in"):
+        for text in ("Print settings", "Print now", "3MF files keep the designer's orientation"):
             self.assertIn(text, PAGE)
 
     def test_no_maker_name_in_new_text(self):
-        for pattern in (r'<div class="card" id="psettings".*?</section>',
-                        r'<div class="sheet" id="mwlogin".*?</div></div>'):
+        for pattern in (r'<div class="card" id="psettings".*?</section>',):
             block = re.search(pattern, PAGE, re.S).group(0)
             for word in ("Bambu", "BBL"):
                 self.assertNotIn(word, block)
@@ -133,3 +131,154 @@ class CrashBanner(unittest.TestCase):
         html = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read_text()
         self.assertIn('addEventListener("error"', html)
         self.assertIn("Pygmy hit an error", html)
+
+
+def _body(name):
+    """Source of `function name(...) {...}` in the page, up to the next top-level function."""
+    m = re.search(r"\n(?:async )?function %s\(.*?(?=\n(?:async )?function |\n\$\(|\nconst |\nlet )" % name, PAGE, re.S)
+    assert m, name
+    return m.group(0)
+
+
+class PrinterDefaultAndAutoSlice(unittest.TestCase):
+    """Task 4: the printer picks itself and the slice starts by itself, once, without loading the server."""
+    def test_functions_and_last_printer_key_exist(self):
+        for needle in ("function pnDefaultPrinter(", "pygmy_last_printer", "function pnAutoSlice(", "function pnSliceKey("):
+            self.assertIn(needle, PAGE)
+
+    def test_auto_slice_is_called_from_model_ready_and_the_panel_close_but_not_from_stale(self):
+        self.assertIn("pnAutoSlice()", _body("pnModelReady"))
+        self.assertIn("pnAutoSlice()", _body("loadPnInfo"))
+        self.assertIn("if (closing) pnAutoSlice()", PAGE)
+        self.assertNotIn("pnAutoSlice", _body("pnStale"))
+
+    def test_auto_slice_guards_and_has_no_timer(self):
+        body = _body("pnAutoSlice")
+        self.assertIn("pnEdit", body)
+        self.assertIn("PN.slicedKey", body)
+        self.assertIn("PN.again = true", body)
+        self.assertNotIn("setTimeout(", body)
+
+    def test_poll_reads_again_and_the_slice_button_is_kept_for_errors(self):
+        self.assertIn("PN.again", _body("pnApply"))
+        self.assertIn("Slice again", PAGE)
+        self.assertIn('id="pnslice"', PAGE)
+
+    def test_last_printer_is_stored_where_a_print_starts_and_a_job_is_queued(self):
+        self.assertIn("pnRememberPrinter(alias)", _body("pnStartPrint"))
+        self.assertIn("pnRememberPrinter(", PAGE.split('$("pnqueue").onclick', 1)[1].split("pnReset()", 1)[0])
+
+    def test_fix_round_1_rules(self):
+        self.assertIn("pnDefaultPrinter()", _body("loadNew"))                      # a fresh job gets the default printer
+        self.assertIn("PN.slicedKey = null", _body("pnStale"))                     # changed and changed back re-slices
+        paint = _body("paintSteps")
+        for needle in ("PN.running", "PN.requesting", "PN.fileId"):                # the Slice button rule
+            self.assertIn(needle, paint)
+        self.assertIn("PN.requesting", _body("pnPoll"))                            # poll ignores records while slice_request is out
+        self.assertIn("PN.running || PN.requesting) return", PAGE)                 # no second slice
+        self.assertIn("PN.pickerFor = null", PAGE.split('id="platesheet"', 1)[1][:400])  # Cancel on the picker
+        self.assertNotIn("PN.again &&", _body("pnApply"))                          # drop by key, not only when again
+        self.assertIn("pnRememberPrinter(printer)", PAGE.split('$("pnplates").onclick', 1)[1][:1500])
+
+    def test_fix_round_2_dropped_results_and_printer_change(self):
+        apply_ = _body("pnApply")
+        self.assertIn("PN.dropped.has(r.file_id)", apply_)      # A: a dropped ready record is ignored
+        self.assertIn("PN.dropped ||= new Set()).add(r.file_id)", apply_)
+        self.assertIn("PN.dropped", _body("pnStale"))
+        self.assertNotIn("pnStale()", _body("selectPrinter"))   # B: the header picker leaves an open job alone (final review 3)
+
+
+class OnePageLayout(unittest.TestCase):
+    """Task 5: one page, summary rows with a pencil, the result block at the bottom."""
+    def test_no_step_numbers_and_a_pencil(self):
+        self.assertNotIn('class="stepnum"', PAGE)
+        self.assertIn("✎", PAGE)
+        self.assertIn('data-edit="1"', PAGE)
+        self.assertIn('data-edit="2"', PAGE)
+
+    def test_paint_steps_keeps_earlier_summaries(self):
+        body = _body("paintSteps")
+        self.assertNotIn("n >= cur", body)
+        self.assertNotIn("n > cur", body)
+        self.assertNotIn("const cur", body)
+
+    def test_link_and_upload_share_the_top_row_and_copies_sit_in_the_model_panel(self):
+        step1 = PAGE.index('id="step1"')
+        self.assertLess(PAGE.index('id="pnurl"'), step1)
+        self.assertLess(PAGE.index('id="mfile"'), step1)
+        self.assertGreater(PAGE.index('id="pncopies"'), step1)
+        self.assertIn("copies", _body("paintSteps"))
+
+    def test_queue_and_orca_cad_are_links_next_to_print(self):
+        for id_ in ("pnprint", "pnqueue", "porca"):
+            self.assertIn(f'id="{id_}"', PAGE)
+        self.assertLess(PAGE.index('id="porca"'), PAGE.index('id="pnresult"'))  # offered without a slice
+        self.assertGreater(PAGE.index('id="porca"'), PAGE.index('id="pnurl"'))
+        self.assertEqual(PAGE.count('addEventListener("input", () => { pnStale(); paintSteps(); })'), 1)
+        self.assertIn('$("porca").onclick', PAGE)
+        self.assertIn('$("pnqueue").onclick', PAGE)
+
+    def test_closing_a_panel_still_slices(self):
+        self.assertIn("if (closing) pnAutoSlice()", PAGE)
+
+
+def _handler(start, end="\n};"):
+    h = PAGE[PAGE.index(start):]
+    return h[:h.index(end)]
+
+
+class FinalReview(unittest.TestCase):
+    """Final whole-branch review (2026-12-01): one fix wave."""
+    def test_1_queueing_an_uploaded_sliced_file_does_not_own_it(self):
+        self.assertIn("own: !PN.gcode", _handler('$("pnqueue").onclick'))
+
+    def test_2_ready_open_starts_from_a_clean_job(self):
+        h = _handler("button[data-rr]")
+        self.assertIn("pnNewModel()", h)
+        self.assertLess(h.index("pnNewModel()"), h.index("PN.id = r.id"))
+        self.assertLess(h.index("pnNewModel()"), h.index("pnEdit = 4"))
+
+    def test_3_header_picker_leaves_an_open_job_alone(self):
+        sel = _body("selectPrinter")
+        self.assertIn("if (!PN.id && !PN.fileId)", sel)
+        self.assertNotIn("pnStale()", sel)
+        self.assertNotIn("loadPnInfo()", sel)
+
+    def test_4_choosing_a_printer_keeps_the_panel_open(self):
+        self.assertNotIn("pnEdit = 0", _handler('$("pnprinter").onchange'))
+
+    def test_5_editing_while_slicing_says_so_under_the_result(self):
+        self.assertIn("PN.running || PN.sliced", _body("pnProgress"))
+        self.assertIn("Slicing again with your changes…", _body("pnStale"))
+        self.assertIn("Slicing again with your changes…", _body("pnApply"))
+        self.assertNotIn('pnProgress(PN.sliced ?', _body("pnApply"))
+
+    def test_6_new_model_clears_orca_cad_and_copies(self):
+        body = _body("pnNewModel")
+        self.assertIn("paintPorca()", body)
+        self.assertIn('$("pncopies").value = 1', body)
+
+    def test_7_none_fits_counts_printers_that_could_not_be_checked(self):
+        gate = _body("pnGcodeGate")
+        self.assertIn('"unknown"', gate)
+        self.assertIn("none of your online printers matches", gate)
+        self.assertIn("none of your printers matches", gate)
+
+    def test_8_thingiverse_links_are_accepted(self):
+        # The server takes both; the page text keeps naming Printables only (test_app_html: no "Thingiverse" in the page)
+        self.assertIn("(printables|thingiverse)\\.com", PAGE)
+
+    def test_9_plate_picker_only_on_the_print_now_tab(self):
+        auto = _body("pnAutoSlice")
+        self.assertIn('$("tab-new").offsetParent', auto)
+        self.assertLess(auto.index('$("tab-new").offsetParent'), auto.index("openPlatePicker()"))
+
+    def test_10_closing_a_ready_file_says_it_stays_ready(self):
+        h = _handler('$("pnclear").onclick')
+        self.assertIn("pnEdit === 4", h)
+        self.assertIn("It stays in Ready to print", h)
+
+    def test_11_sim_recorder_waits_for_the_result_not_the_hidden_slice_button(self):
+        rec = (ROOT / "tools" / "sim" / "record.mjs").read_text()
+        self.assertNotIn('click("#pnslice")', rec)
+        self.assertNotIn('getElementById("pnslice")', rec)

@@ -103,11 +103,10 @@ const scenarios = {
     await open();
     await pickPrinter("Desk A1 mini");  // idle, so Print is offered instead of the queue
     await click('.tabs button[data-t="tab-new"]'); await shot(600);
-    await fill("#mwurl", "https://makerworld.com/models/1234-cable-clip"); await shot(700);
-    await click("#mwsend"); await shot(1800);
-    await when(() => !document.getElementById("pnslice").disabled); await shot(700);
-    await click("#pnslice"); await shot(1200);
-    await when(() => !document.getElementById("pnresult").hidden); await shot(1500);
+    await fill("#pnurl", "https://www.printables.com/model/1234-cable-clip"); await shot(700);
+    await app.locator("#pnurl").press("Enter"); await shot(1800);
+    // The slice starts by itself once the printer has answered: wait for its result
+    await when(() => !document.getElementById("pnresult").hidden, 60000); await shot(1500);
     await click("#pnprint"); await when(() => !document.getElementById("confirm").hidden);
     await frame.evaluate(() => { const i = document.getElementById("cphoto"); i.src = SIM.photo(PRINTER); i.hidden = false; });
     await shot(1500);
@@ -133,14 +132,13 @@ const scenarios = {
     await page.waitForTimeout(6000);
     await shot(800);
     await click('.tabs button[data-t="tab-new"]'); await shot(600);
-    await fill("#mwurl", "https://www.printables.com/model/1234-handle-holder/files"); await shot(700);
-    await click("#mwsend"); await shot(2000);
+    await fill("#pnurl", "https://www.printables.com/model/1234-handle-holder/files"); await shot(700);
+    await app.locator("#pnurl").press("Enter"); await shot(2000);
     await when(() => !document.getElementById("s1files").hidden); await shot(1500);
     await app.locator("#s1files").scrollIntoViewIfNeeded().catch(() => {});
     await frame.evaluate(() => { const t = document.querySelectorAll("#s1files input")[1]; t.checked = false; t.dispatchEvent(new Event("change", { bubbles: true })); }); await shot(1200);
-    await when(() => !document.getElementById("pnslice").disabled);
-    await click("#pnslice"); await shot(4500);
-    await when(() => !document.getElementById("pnresult").hidden); await shot(1800);
+    await click('[data-edit="1"]'); await shot(1200);  // closing the file panel starts the slice
+    await when(() => !document.getElementById("pnresult").hidden, 60000); await shot(1800);
     await click("#pnprint"); await when(() => !document.getElementById("confirm").hidden);
     await frame.evaluate(() => { const i = document.getElementById("cphoto"); i.src = SIM.photo(PRINTER); i.hidden = false; });
     await shot(1500);

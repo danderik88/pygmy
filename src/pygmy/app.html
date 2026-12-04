@@ -31,7 +31,7 @@ main { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; 
 button { font: inherit; color: inherit; }
 button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [hidden] { display: none !important; }
-.head { display: flex; justify-content: space-between; align-items: flex-start; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; max-width: 440px; margin: 0 auto 16px; }
 .platecard { display: flex; gap: 12px; align-items: center; text-align: left; padding: 10px; border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: inherit; font: inherit; cursor: pointer; }
 .platecard img { width: 96px; height: 96px; object-fit: contain; border-radius: 10px; background: #e9ecea; flex: none; }
 .platecard b { display: block; } .platecard .note { display: block; margin-top: 2px; }
@@ -185,14 +185,17 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 .job.idle .pct, .job.idle .bar, .job.idle .sub, .job.idle .acts { display: none; }
 .jobnote { font-size: 15px; color: var(--muted); margin-top: 4px; }
 .low { color: #e53935; font-weight: 600; }
-/* Print now: one card per numbered step, collapsed to a summary line when done. */
-.stephead { display: flex; align-items: center; gap: 10px; }
-.stepnum { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 13px; font-weight: 600; flex: none;
-  background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
-.step.on .stepnum { background: var(--accent); border-color: var(--accent); color: #fff; }
-.step.done .stepnum { border-color: var(--accent); color: var(--accent); }
-.stepsum { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 0; font-size: 13px; color: var(--muted); }
-.stepsum a { color: var(--accent); text-decoration: none; flex: none; }
+/* Print now: one page, a summary row per part with a pencil that opens its controls. */
+.inrow { display: flex; align-items: flex-end; gap: 10px; }
+.step > .card { padding: 10px 14px; }
+.stepsum { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 0; font-size: 15px; }
+.stepsum a { color: var(--accent); text-decoration: none; flex: none; font-size: 20px; padding: 4px 8px; margin: -4px -8px; }
+.sublinks { display: flex; justify-content: flex-end; gap: 18px; margin: 10px 0 0; }
+.lnk { background: none; border: 0; padding: 6px 0; font-size: 14px; color: var(--accent); cursor: pointer; }
+.lnk:disabled { opacity: .4; }
+#pnacts .btn.primary { width: 100%; padding: 18px; font-size: 18px; }
+#pnacts .btn.primary[hidden] { display: none; }
+#step4 .card:not(:has(.stepbody > :not([hidden]))) { display: none; }
 .stepbody { display: flex; flex-direction: column; gap: 10px; }
 .colsq { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; flex: none; }
 .colrow select { flex: 1; min-width: 0; }
@@ -200,11 +203,11 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 </style>
 </head>
 <body>
+<div class="head" id="hdr">
+  <div><button class="picker" id="pick"><h1 id="pname">–</h1><span>▾</span></button><div class="online" id="online">Connecting…</div></div>
+  <button class="gear" id="setbtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+</div>
 <main>
-  <div class="head">
-    <div><button class="picker" id="pick"><h1 id="pname">–</h1><span>▾</span></button><div class="online" id="online">Connecting…</div></div>
-    <button class="gear" id="setbtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
-  </div>
 
   <div class="pager" id="pager">
     <div class="pages" id="pages">
@@ -216,6 +219,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   </div>
 
   <div class="alert" id="alert" hidden></div>
+  <p class="note" id="fprogp" hidden></p>
 
   <div class="job">
     <div class="fname" id="fname">–</div>
@@ -280,11 +284,6 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <div id="optrows" style="display: flex; flex-direction: column; gap: 14px"></div>
     <button class="btn" onclick="document.getElementById('opts').hidden = true">Done</button>
   </div></div>
-  <div class="sheet" id="sets" hidden><div style="max-height: 92vh; overflow: auto">
-    <h3>Settings</h3>
-    <div id="setrows" style="display: flex; flex-direction: column; gap: 14px"></div>
-    <button class="btn" onclick="document.getElementById('sets').hidden = true">Done</button>
-  </div></div>
   <div hidden>
   </div>
 
@@ -324,7 +323,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <h3>Which plate?</h3>
   <p class="note">This project has several plates. Pick the one to print.</p>
   <div id="platecards" style="display: flex; flex-direction: column; gap: 12px"></div>
-  <button class="btn" onclick="document.getElementById('platesheet').hidden = true">Cancel</button>
+  <button class="btn" onclick="document.getElementById('platesheet').hidden = true; PN.pickerFor = null">Cancel</button>
 </div></div>
 
 <section class="pane" id="tab-new" hidden>
@@ -332,29 +331,31 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 
   <div class="card" id="pnready" hidden></div>
 
-  <div class="step" id="step1">
+  <div class="card" id="pnin">
+    <div class="inrow">
+      <label class="fld" style="flex:1;min-width:0">Link · Printables
+        <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="pnurl" type="text" inputmode="url" placeholder="https://…"></label>
+      <label class="btn" style="text-align:center;flex:none">Upload file<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
+    </div>
+    <p class="note" id="pnlinknote" hidden>Paste a Printables link, or use Upload</p>
+    <p class="note" id="s1status" hidden></p>
+    <button class="lnk" id="porca" hidden style="align-self:flex-end">Send to Orca-Cad ▸</button>
+  </div>
+
+  <div class="step" id="step1" hidden>
     <div class="card">
-      <div class="stephead"><span class="stepnum">1</span><b>Model</b></div>
-      <p class="stepsum" id="s1sum" hidden><span id="s1sumtext"></span><a href="#" data-edit="1">Edit</a></p>
+      <p class="stepsum" id="s1sum"><span id="s1sumtext"></span><a href="#" data-edit="1" title="Edit model">✎</a></p>
       <div class="stepbody">
-        <label class="btn" style="text-align:center">Upload STL / 3MF / STEP<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
-        <label class="fld">Link · MakerWorld or Printables
-          <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="mwurl" type="text" inputmode="url" placeholder="https://…"></label>
-        <label class="fld">Copies<input id="mwcopies" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
-        <button class="btn" id="mwsend">Fetch model</button>
-        <button class="btn" id="porca" hidden>Send to Orca-Cad</button>
-        <div id="mwrows"></div>
+        <label class="fld">Copies<input id="pncopies" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
         <div class="row" id="s1file" hidden><span class="fname" id="s1name"></span><span class="opts" id="s1cols"></span></div>
         <div class="fld" id="s1files" hidden></div>
-        <p class="note" id="s1status" hidden></p>
       </div>
     </div>
   </div>
 
-  <div class="step" id="step2">
+  <div class="step" id="step2" hidden>
     <div class="card">
-      <div class="stephead"><span class="stepnum">2</span><b>Printer and filament</b></div>
-      <p class="stepsum" id="s2sum" hidden><span id="s2sumtext"></span><a href="#" data-edit="2">Edit</a></p>
+      <p class="stepsum" id="s2sum"><span id="s2sumtext"></span><a href="#" data-edit="2" title="Edit printer, filament and settings">✎</a></p>
       <div class="stepbody">
         <label class="fld">Printer<select id="pnprinter"></select></label>
         <div id="pnspools" style="display:flex;flex-direction:column;gap:10px"></div>
@@ -364,10 +365,9 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     </div>
   </div>
 
-  <div class="step" id="step3">
+  <div class="step" id="step3" hidden>
     <div class="card" id="psettings">
-      <div class="stephead"><span class="stepnum">3</span><b>Print settings</b></div>
-      <p class="stepsum" id="s3sum" hidden><span id="s3sumtext"></span><a href="#" data-edit="3">Edit</a></p>
+      <b>Print settings</b>
       <div class="stepbody">
         <div class="opts"><button class="opt on" id="pnorig">Original</button><button class="opt" id="pnstd">Standard</button><button class="opt" id="pncustom">Customize</button></div>
         <p class="note" id="pnmodenote"></p>
@@ -389,8 +389,6 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 
   <div class="step" id="step4">
     <div class="card">
-      <div class="stephead"><span class="stepnum">4</span><b>Slice and print</b></div>
-      <p class="stepsum" hidden></p>
       <div class="stepbody">
         <button class="btn primary" id="pnslice">Slice</button>
         <p class="note" id="pnsliceprog" hidden></p>
@@ -400,7 +398,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
           <p id="pnmeta" style="margin:0"></p>
           <p class="note" id="pnwarn" hidden></p>
           <p class="note" id="pnbusy" hidden>The printer is busy: add this job to its queue.</p>
-          <div class="acts" id="pnacts"><button class="btn primary" id="pnprint">Print</button><button class="btn" id="pnqueue">Add to queue</button></div>
+          <div id="pnacts"><button class="btn primary" id="pnprint">Print</button><p class="sublinks"><button class="lnk" id="pnqueue">Add to queue ▸</button></p></div>
         </div>
       </div>
     </div>
@@ -425,12 +423,14 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <div class="spools" id="amsspools"></div>
     <div class="acts" id="amsdry"></div>
   </div>
+  <p class="note" id="fprog" hidden></p>
   <div class="card" id="fedit"><span class="t" id="ftitle">External spool</span><span class="val" id="fspool">–</span>
     <label class="fld">Vendor<select id="fvendor"></select></label>
     <label class="fld">Filament<select id="fprof"></select></label>
     <label class="fld">Colour<span class="colrow"><select id="fcol"></select><input type="color" id="fpick" aria-label="Pick any colour"></span></label>
     <div class="acts" id="fslotacts" hidden><button class="btn" id="fread">Read filament</button></div>
-    <div class="acts" id="fexacts"><button class="btn" id="fload">Load</button><button class="btn" id="funload">Unload</button></div></div>
+    <div class="acts" id="fexacts"><button class="btn" id="fload">Load</button><button class="btn" id="funload">Unload</button></div>
+    <p class="note" id="fwhy" hidden></p></div>
   <p class="note">Each choice is saved when tapped. Orca-Cad reads it from Pygmy. Nozzle and plate: tap their tiles in Printer.</p>
 </section>
 
@@ -474,6 +474,11 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <div class="acts"><button class="btn" id="wcancel">Cancel</button><button class="btn primary" id="wok">Use it</button></div>
 </div></div>
 
+<div class="sheet" id="sets" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Settings</h3>
+    <div id="setrows" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" onclick="document.getElementById('sets').hidden = true">Done</button>
+  </div></div>
 <div class="sheet" id="printers" hidden><div>
   <h3>Printers</h3>
   <div id="plist"></div>
@@ -520,17 +525,6 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <p class="note" id="ppnote"></p>
   <div class="opts" id="ppopts"></div>
   <button class="btn" id="ppclose">Cancel</button>
-</div></div>
-
-<div class="sheet" id="mwlogin" hidden><div>
-  <h3>MakerWorld code</h3>
-  <p class="note">MakerWorld needs a code sent to your email.</p>
-  <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="mwemail" type="email" placeholder="Email" hidden>
-  <button class="btn" id="mwsendcode">Send code</button>
-  <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="mwcode" type="text" inputmode="numeric" maxlength="8" placeholder="Code">
-  <button class="btn primary" id="mwsignin">Sign in</button>
-  <button class="btn" id="mwresend">Resend code</button>
-  <button class="btn" id="mwlater">Later</button>
 </div></div>
 
 <div class="sheet" id="dry" hidden><div>
@@ -599,6 +593,8 @@ async function rpc(name, args, translate = true) { return rpcReal(name, args, tr
 const SPOOL_MSG = /(AMS slot [A-D][1-4] (?:is empty now|now holds).*|This file does not match the spools.*)$/;
 const EN = [
   // Klipper runs one G-code at a time: Stop, Pause and the like wait until the start routine (heating) is over
+  [/filamento già caricato/, "Filament is already loaded: unload it first"],
+  [/nessun filamento caricato/, "No filament is loaded"],
   [/esito non osservato/, "Sent. The printer has not confirmed yet: it is busy heating and acts as soon as that step ends"],
   [/3MF affettato/, "Could not prepare this file for printing"],
   [SPOOL_MSG, m => m.match(SPOOL_MSG)[1]],
@@ -608,12 +604,9 @@ const EN = [
   [/Enter a valid email/, "Enter a valid email"],
   [/Code must be 4 to 8 digits/, "Code must be 4 to 8 digits"],
   [/Wrong or expired code/, "Wrong or expired code"],
-  [/MakerWorld refused the code/, "MakerWorld refused the code: tap Send code once and use the newest email"],
   [/Ask for a code first/, "Ask for a code first"],
   [/Could not send the code/, "Could not send the code"],
   [/memoria della stampante non disponibile/, "No storage in the printer: insert a USB stick or SD card (FAT32). Newer printers need one for prints sent from Pygmy"],
-  [/MakerWorld links need sign-in, not in this build/, "MakerWorld links aren't supported here: download the model from MakerWorld and use Upload"],
-  [/MakerWorld login needed/, "MakerWorld login needed"],
   [/Could not slice this model/, "Could not slice this model"],
   [/Slicer not reachable/, "Slicer not reachable"],
   [/This link is not allowed/, "This link is not allowed"],
@@ -641,7 +634,6 @@ const EN = [
   [/Esito dell'ultimo comando/, "Last command outcome unknown: wait a moment and retry"],
   [/Comando( luce)? non partito/, "Command not sent, try again"],
   [/camera/, "Camera did not answer"],
-  [/makerworld/, "Paste a MakerWorld or Printables link, or use Upload"],
   [/Formato non ammesso/, "Use an STL, 3MF or STEP file"],
   [/invio del file|file incompleto/, "Could not send the file to the printer, try again"],
   [/non più presente in Pygmy/, "File no longer on Pygmy: slice it again"],
@@ -650,6 +642,8 @@ const EN = [
   [/aggiunte dall'app/, "Only printers added in the app can be changed here"],
   [/movimenti non ancora verificati/, "Moving the axes is not checked on this model yet"],
   [/non ancora testato/, "Not tested on this model yet"],
+  [/La stampante non lo chiede più/, "The printer is no longer asking this"],
+  [/Risposta .* non disponibile/, "That answer is not available any more"],
   [/zona del taglierino/, "Filament cutter corner: the head can't go there"],
   // Devices: the server's errors are English already, but without a match the user only sees the generic toast.
   [/is already an agent key on the server/, m => m],
@@ -692,8 +686,32 @@ function lineOf(s) {
   return s.connected ? `Online · <b>${st}</b>${stage ? " · " + stage : ""}` : "Printer offline";
 }
 
+// Load and Unload only when they make sense, and the printer's own step while it works.
+function filamentState(s) {
+  const fc = s.filament_change, hasAms = (s.ams_units || []).length > 0, tray = s.tray_now;
+  let loaded = null;
+  if (Number.isInteger(tray)) {
+    if (hasAms) loaded = tray === 254 ? true : tray === 255 ? false : null;
+    else if (tray === 254 || (s.filament_sensor === true && tray !== 255)) loaded = true;
+    else if (tray === 255 && s.filament_sensor !== true) loaded = false;
+  }
+  if (fc) {
+    const temp = fc.target > 0 && fc.nozzle != null ? ` · ${Math.round(fc.nozzle)}/${Math.round(fc.target)} °C` : "";
+    return { loadOk: false, unloadOk: false, why: "The printer is working on the filament.",
+      progress: `${fc.kind === "unload" ? "Unloading" : "Loading"} filament · ${fc.step}${temp}` };
+  }
+  return { loadOk: loaded !== true, unloadOk: loaded !== false, progress: "",
+    why: loaded === true ? "Filament is already loaded: unload it first." : loaded === false ? "No filament is loaded." : "" };
+}
+function paintFil(s) {
+  const f = filamentState(s);
+  $("fload").disabled = !f.loadOk; $("funload").disabled = !f.unloadOk;
+  $("fwhy").textContent = f.why; $("fwhy").hidden = !f.why;
+  for (const id of ["fprog", "fprogp"]) { $(id).textContent = f.progress; $(id).hidden = !f.progress; }
+}
 function render(s) {
   last = s;
+  paintFil(s);
   const st = STATE[s.state] || (s.state || "–").toLowerCase();
   $("pname").textContent = nameOf(PRINTER);
   posLine(s);
@@ -724,14 +742,7 @@ function render(s) {
   if ($("speedopts").dataset.html !== so) { $("speedopts").innerHTML = so; $("speedopts").dataset.html = so; }
   $("hms").textContent = s.hms_count ? s.hms_count : "None";
   // Errors from the printer, plus a spaghetti alarm; each one can be dismissed when it is a false positive.
-  const att = (s.attention || []).map(a => a.description).filter(Boolean), sp = (s.spaghetti || {}).verdict;
-  // A warning the pause stopped on can be ignored (the print continues); anything else is only dismissed.
-  const ignoring = s.state === "PAUSE" && s.print_error;
-  const ah = (att.length ? `<p>${esc(att.join(" · "))}</p><div class="aacts">${ignoring
-    ? `<button class="btn" data-al="ignore">Ignore warning</button>`
-    : `<button class="btn" data-al="clear">Dismiss</button>`}</div>` : "")
-    + (["warning", "failure"].includes(sp) ? `<p>🍝 Possible spaghetti${sp === "failure" ? ", likely failed" : ""}: check the camera.</p>
-      <div class="aacts"><button class="btn" data-al="nospag">Not spaghetti</button>${s.state === "RUNNING" ? `<button class="btn" data-al="pause">Pause</button>` : ""}</div>` : "");
+  const ah = alertHtml(s);
   $("alert").hidden = !ah;
   if ($("alert").dataset.html !== ah) { $("alert").innerHTML = ah; $("alert").dataset.html = ah; }
   const p = Math.round(s.progress ?? 0), active = ["RUNNING", "PAUSE", "PREPARE"].includes(s.state);
@@ -908,6 +919,21 @@ function held(k, v) {
   if (!h || Date.now() > h.until || h.v === v) { delete holds[k]; return v; }
   return h.v;
 }
+// The attention card: the printer's own answers per prompt, Dismiss / Ignore for the rest, the spaghetti alarm.
+function alertHtml(s) {
+  const items = (s.attention || []).filter(a => a.description), sp = (s.spaghetti || {}).verdict;
+  const withAns = items.filter(a => (a.answers || []).length), plain = items.filter(a => !(a.answers || []).length).map(a => a.description);
+  // A warning the pause stopped on can be ignored (the print continues); anything else is only dismissed.
+  const ignoring = s.state === "PAUSE" && s.print_error;
+  // The printer's own buttons for a prompt (Done / Retry...): one button per answer, the first is the primary one.
+  const ansHtml = withAns.map(a => `<p>${esc(a.description)}</p><div class="aacts">${a.answers.map((b, i) =>
+    `<button class="btn${i ? "" : " primary"}" data-al="answer" data-code="${esc(a.code)}" data-id="${+b.id}" data-label="${esc(b.label)}" data-sec="${a.handling === "sicurezza" ? 1 : 0}">${esc(b.label)}</button>`).join("")}</div>`).join("");
+  return ansHtml + (plain.length ? `<p>${esc(plain.join(" · "))}</p><div class="aacts">${ignoring
+    ? `<button class="btn" data-al="ignore">Ignore warning</button>`
+    : `<button class="btn" data-al="clear">Dismiss</button>`}</div>` : "")
+    + (["warning", "failure"].includes(sp) ? `<p>🍝 Possible spaghetti${sp === "failure" ? ", likely failed" : ""}: check the camera.</p>
+      <div class="aacts"><button class="btn" data-al="nospag">Not spaghetti</button>${s.state === "RUNNING" ? `<button class="btn" data-al="pause">Pause</button>` : ""}</div>` : "");
+}
 async function act(fn, ok) {
   busy = true; render(last);
   try { await fn(); if (ok) toast(ok); } catch (e) { toast(e.message, 12000); }  // a refusal is long and says why: leave time to read it
@@ -1031,28 +1057,42 @@ async function cloudWait(done, secs) {
   return null;
 }
 const vrank = v => v === "My Orca profiles" ? -1 : v[0] === "B" ? 0 : v === "Generic" ? 2 : 1;
-function paintProfiles(cur) {
+var fromPrinter = "";  // material only the printer reports (nothing saved): the placeholder says why
+function paintProfiles(cur, PH) {
   const prof = info.choices.spool_profiles, byVendor = {};
   for (const p of prof) (byVendor[p.vendor] ||= []).push(p);
   const vendors = Object.keys(byVendor).sort((a, b) => vrank(a) - vrank(b) || a.localeCompare(b));
   const chosen = prof.find(p => p.id === cur), vendor = chosen ? chosen.vendor : vendors[0];
   $("fvendor").innerHTML = vendors.map(v => `<option value="${esc(v)}"${v === vendor ? " selected" : ""}>${esc(v)}</option>`).join("");
-  $("fprof").innerHTML = (chosen ? "" : `<option value="">Choose…</option>`) + (byVendor[vendor] || []).map(p =>
+  $("fprof").innerHTML = (chosen ? "" : `<option value="">${esc(PH ? PH + " (from printer): choose its profile" : "Choose…")}</option>`) + (byVendor[vendor] || []).map(p =>
     `<option value="${esc(p.id)}"${p.id === cur ? " selected" : ""}>${esc(p.name)}</option>`).join("");
 }
 $("fvendor").onchange = e => {
-  $("fprof").innerHTML = `<option value="">Choose…</option>` + info.choices.spool_profiles
+  $("fprof").innerHTML = `<option value="">${esc(fromPrinter ? fromPrinter + " (from printer): choose its profile" : "Choose…")}</option>` + info.choices.spool_profiles
     .filter(p => p.vendor === e.target.value)
     .map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
 };
+// What the external spool fields show: the saved spool, else what the printer itself reports (status.external_spool: state = material, color = "#RRGGBB").
+function extSpoolShow(sp, ext) {
+  if (sp && sp.material) return { material: sp.material, color: sp.color || "" };
+  const e = ext || {}, mat = e.state && e.state !== "empty" ? e.state : "";
+  return { material: mat, color: mat && /^#[0-9a-f]{6}$/i.test(e.color || "") ? e.color.slice(1).toUpperCase() + "FF" : "" };
+}
 async function loadFil() {
-  try { info = holdSpool(await rpc("printer_info", {})); } catch (e) { toast(e.message); return; }
-  const c = info.choices, sp = info.filaments[0] || {}, prof = c.spool_profiles;
+  const who = PRINTER;
+  let inf; try { inf = await rpc("printer_info", {}); } catch (e) { if (who === PRINTER) toast(e.message); return; }
+  if (who !== PRINTER) return;  // a slow answer from the printer just left must not paint over the new one
+  info = holdSpool(inf);
+  let st = null; try { st = await rpc("status", {}); } catch (e) {}
+  if (who !== PRINTER) return;
+  const c = info.choices, sp0 = info.filaments[0] || {}, prof = c.spool_profiles;
+  const own = extSpoolShow(sp0, st && st.external_spool), sp = sp0.material ? sp0 : { ...sp0, color: own.color };
   paintHead(info);
   const pname = (prof.find(x => x.id === sp.profile_id) || {}).name;
   $("fspool").textContent = sp.material ? `${pname || sp.material}${sp.grams_remaining != null ? ` · ${Math.round(sp.grams_remaining)} g left` : ""}` : "No filament loaded";
   // Filament picker in two steps: vendor, then that vendor's filaments (Orca order: material, then name).
-  paintProfiles(sp.profile_id);
+  fromPrinter = sp0.material ? "" : own.material;
+  paintProfiles(sp.profile_id, fromPrinter);
   const cur = (sp.color || "").toUpperCase();
   $("fcol").innerHTML = (COLORS.some(x => x[0] === cur) ? "" : `<option value="">${cur ? "Custom #" + esc(cur.slice(0, 6)) : "Choose…"}</option>`)
     + COLORS.map(([h, n]) => `<option value="${h}"${h === cur ? " selected" : ""}>${n}</option>`).join("");
@@ -1293,6 +1333,7 @@ function paintEditor() {
     && ((last || {}).ams_units || []).some(u => u.unit === editSlot[0] && u.slots.some(x => x.active));
   $("fread").disabled = !!feeding; $("fread").title = feeding ? "This AMS is feeding the print" : "";
   if (!editSlot || !info) return;
+  fromPrinter = "";
   const sl = slotOf(editSlot), prof = info.choices.spool_profiles, pn = (prof.find(x => x.id === sl.profile_id) || {}).name;
   $("fspool").textContent = sl.empty ? "Empty: insert the filament first, the AMS shows it once it feels it" : `${pn || sl.material || "?"}${sl.remain != null ? ` · ${sl.remain} %` : ""}`;
   $("fspool").classList.toggle("low", !sl.empty && sl.remain != null && sl.remain <= 10);
@@ -1333,9 +1374,9 @@ $("fpick").onchange = e => setSpool($("fprof").value || editing().profile_id, e.
 tapped("fdia", v => saved(rpc("set_nozzle", { diameter: Number(v), type: info.nozzle.type || "stainless_steel", idempotency_key: key() })));
 tapped("ftype", v => saved(rpc("set_nozzle", { diameter: Number(info.nozzle.diameter || 0.4), type: v, idempotency_key: key() })));
 tapped("fplate", v => saved(rpc("set_plate", { plate: v })));
-$("fload").onclick = () => act(async () => ask("Load the spool?", await rpc("prepare_load_filament", {}), "Load", false,
+$("fload").onclick = () => act(async () => ask("Load the spool?", { ...await rpc("prepare_load_filament", {}), text: "Do this at the printer: you will push the filament and watch the nozzle." }, "Load", false,
   t => act(() => rpc("confirm_load_filament", { token: t, idempotency_key: key() }), "Loading").then(loadFil)));
-$("funload").onclick = () => act(async () => ask("Unload the spool?", await rpc("prepare_unload_filament", {}), "Unload", false,
+$("funload").onclick = () => act(async () => ask("Unload the spool?", { ...await rpc("prepare_unload_filament", {}), text: "Do this at the printer: you will pull the filament and watch the nozzle." }, "Unload", false,
   t => act(() => rpc("confirm_unload_filament", { token: t, idempotency_key: key() }), "Unloading").then(loadFil)));
 
 // Nozzle and Bed tiles: one sheet with the temperature and the hardware choice that belongs to it.
@@ -1369,10 +1410,9 @@ $("doff").onclick = () => setTemp(0);
 // The app only handles the server slicer; without it a link still goes to Orca-Cad.
 let ninfo = null;
 const serverSlicer = () => !!(ninfo && ninfo.slicer);
-const mwNote = r => /MakerWorld login needed/i.test(r.note || "");
 // Current job: the draft request from step 1, then the slice request in step 4.
 let PN = { id: null, reqPrinter: null, facts: null, name: "", status: "", sliced: false, fileId: null, meta: null, slots: [], printer: "" };
-let pnEdit = 0;  // a step reopened with its Edit link, 0 = follow the flow
+let pnEdit = 0;  // the row whose controls are open (1 model, 2 printer and settings), 0 = none, 4 = a ready file
 const STEP = n => "step" + n;
 const MODELCOL = c => { const h = String(c || "").replace(/^#/, "").slice(0, 6); return /^[0-9a-f]{6}$/i.test(h) ? "#" + h : "var(--panel2)"; };
 const colourSquares = cols => (cols || []).map(c => `<i class="colsq" style="background:${MODELCOL(c)}"></i>`).join("");
@@ -1391,33 +1431,59 @@ const colourName = c => {
 };
 const spoolLabel = f => `${spoolName(f)}${colourName(f.color) ? " · " + colourName(f.color) : ""} · ${f.slot === "external" ? "External spool" : "AMS slot " + f.slot}`
   + (f.remain_pct != null ? ` · ${Math.round(f.remain_pct)}%` : "");
+// A short name of the spool in a slot: "PLA Basic · Black (slot 2)".
+function spoolShort(slot) {
+  const f = ((PN.info && PN.info.filaments) || []).find(x => x.slot === slot);
+  if (!f) return "";
+  return spoolName(f) + (colourName(f.color) ? " " + colourName(f.color).toLowerCase() : "")
+    + (f.slot === "external" ? "" : ` (slot ${f.slot})`);
+}
 function paintSteps() {
-  const cur = pnEdit || (!PN.facts ? 1 : !(PN.info && PN.slots.length) ? 2 : 4);
-  for (const n of [1, 2, 3, 4]) {
-    const st = $(STEP(n));
-    st.classList.toggle("on", n === cur);
-    st.classList.toggle("done", n < cur);
-    st.querySelector(".stepsum").hidden = n >= cur;
-    st.querySelector(".stepbody").hidden = n < cur;
+  const fromReady = pnEdit === 4;  // opened from a ready file: only the result is shown
+  const hasPrinter = !!(PN.info && (PN.gcode || PN.slots.length));
+  const open = { 1: pnEdit === 1, 2: pnEdit === 2 || (!!PN.facts && !hasPrinter), 3: pnEdit === 2 };  // missing data opens its own panel
+  for (const n of [1, 2, 3]) {
+    $(STEP(n)).hidden = fromReady || !PN.facts || (n === 3 && (!open[3] || PN.gcode));
+    $(STEP(n)).querySelector(".stepbody").hidden = !open[n];
   }
-  $("s1sumtext").innerHTML = PN.facts ? esc(PN.name) + " " + colourSquares(usedColors())
-    + (PN.facts.profile ? ` <span class="note">· ${esc(PN.facts.profile)}</span>` : "") : "";
-  $("s2sumtext").textContent = PN.info ? nameOf(PN.printer) + (PN.slots.length > 1 ? ` · ${PN.slots.length} spools` : "") : "";
+  $("pnin").hidden = fromReady;
+  $("s2sum").hidden = !hasPrinter;
+  for (const n of [1, 2]) { const ed = document.querySelector(`[data-edit="${n}"]`); ed.textContent = pnEdit === n ? "✓" : "✎"; }
+  document.querySelector('[data-edit="1"]').hidden = !!PN.gcode;  // a sliced file has no copies or colours to edit
+  $("pnspools").hidden = !!PN.gcode;
+  const copies = copiesNow();
+  $("s1sumtext").innerHTML = PN.gcode ? esc(PN.name.replace(/\.gcode\.3mf$/i, ""))
+    : PN.facts ? esc(PN.name) + " " + colourSquares(usedColors())
+    + ` <span class="note">· ${copies} ${copies === 1 ? "copy" : "copies"}`
+    + (PN.facts.profile ? ` · ${esc(PN.facts.profile)}` : "") + "</span>" : "";
   paintMode();
-  $("s3sumtext").textContent = { original: "Original", standard: "Standard", custom: "Customize" }[pnMode()];
+  if (hasPrinter) $("s2sumtext").textContent = [nameOf(PN.printer),
+    PN.gcode ? "" : [...new Set(PN.slots.slice(0, Math.max(1, usedColors().length)))].map(spoolShort).filter(Boolean).join(" + "),
+    PN.gcode ? "" : { original: "Original", standard: "Standard", custom: "Customize" }[pnMode()]].filter(Boolean).join(" · ");
+  $("pnqueue").className = $("pnprint").hidden ? "btn primary" : "lnk";  // a busy printer: the queue is the action
   $("pnclear").hidden = !PN.id && !PN.fileId && !PN.name;  // a stuck project must always have a way out (the user)
-  $("pnslice").disabled = !PN.id || !PN.facts || PN.sliced || !PN.info || !PN.slots.length || PN.slots.some(s => !s);
+  // Auto-slice does the work; the button is the way out whenever the job is complete but has no result and nothing is running
+  $("pnslice").hidden = !(PN.id && PN.facts && PN.info && PN.slots.length && !PN.slots.some(s => !s))
+    || !!PN.fileId || PN.running || PN.requesting;
+  $("pnslice").textContent = PN.sliceFailed ? "Slice again" : "Slice";
+  $("pnslice").disabled = false;
 }
 for (const a of document.querySelectorAll("[data-edit]"))
-  a.onclick = e => { e.preventDefault(); pnEdit = Number(a.dataset.edit); paintSteps(); };
+  a.onclick = e => {
+    e.preventDefault();
+    const n = Number(a.dataset.edit), closing = pnEdit === n;
+    pnEdit = closing ? 0 : n; paintSteps();
+    if (closing) pnAutoSlice();  // a panel just closed: slice if what the slice depends on changed
+  };
 function paintPorca() {
-  $("porca").hidden = !(serverSlicer() && ninfo.orca_cad && $("mwurl").value.trim());
+  $("porca").hidden = !(serverSlicer() && ninfo.orca_cad && ($("pnurl").value.trim() || PN.url));
 }
-$("mwurl").addEventListener("input", paintPorca);
+$("pnurl").addEventListener("input", paintPorca);
 
 // Step 2: every printer Pygmy manages; the chosen one tells us its spools, plate and nozzle.
 function paintPrinterOptions() {
-  $("pnprinter").innerHTML = PRINTERS.map(a => `<option value="${esc(a)}"${a === PN.printer ? " selected" : ""}>${esc(nameOf(a))}</option>`).join("")
+  const list = PN.gcode && PN.fits ? PRINTERS.filter(a => PN.fits[a] === null) : PRINTERS;  // a sliced file: only printers it fits
+  $("pnprinter").innerHTML = list.map(a => `<option value="${esc(a)}"${a === PN.printer ? " selected" : ""}>${esc(nameOf(a))}</option>`).join("")
     || `<option value="${esc(PN.printer || PRINTER)}">${esc(nameOf(PN.printer || PRINTER))}</option>`;
 }
 async function loadPnInfo() {
@@ -1426,10 +1492,22 @@ async function loadPnInfo() {
     ninfo = PN.info;
     const chosen = [...$("pnprinter").options].find(o => o.value === PN.printer);
     if (chosen && PN.info.free === false) chosen.textContent = nameOf(PN.printer) + " — Busy";
-    $("mwsend").textContent = serverSlicer() ? "Fetch model" : "Send to Orca-Cad";
   } catch (e) { PN.info = null; }
   paintP2();
+  pnGcodeGate();
+  pnAutoSlice();
 }
+// The printer to start on: the last one used if it is free, else the first free one, else the last used, else the shown one.
+// printer_info is asked only for the candidates needed, last used first, so a free first pick costs one call.
+async function pnDefaultPrinter(among = PRINTERS) {
+  let last = ""; try { last = localStorage.getItem("pygmy_last_printer") || ""; } catch (e) {}
+  if (!among.includes(last)) last = "";
+  for (const a of last ? [last, ...among.filter(x => x !== last)] : among) {
+    try { if ((await rpc("printer_info", { printer: a })).free === true) return a; } catch (e) {}
+  }
+  return last || (among.includes(PRINTER) ? PRINTER : among[0] || PRINTER);
+}
+const pnRememberPrinter = a => { try { localStorage.setItem("pygmy_last_printer", a); } catch (e) {} };
 function paintP2() {
   const i = PN.info;
   $("pnnoams").hidden = !i || !!i.ams_present;
@@ -1490,7 +1568,7 @@ $("pnspools").onchange = e => {
   paintSteps();
 };
 $("pnprinter").onchange = () => {
-  PN.printer = $("pnprinter").value; PN.info = null; PN.slots = []; pnEdit = 0;
+  PN.printer = $("pnprinter").value; PN.info = null; PN.slots = [];  // the panel stays open: the slice waits for it to close
   paintPrinterOptions(); paintSteps(); loadPnInfo(); loadQueue();
 };
 async function loadStep2() {
@@ -1498,7 +1576,10 @@ async function loadStep2() {
     const lp = await rpc("list_printers", {});
     if (lp.names) Object.assign(NAMES, lp.names);
     PRINTERS = [...(lp.printers || PRINTERS)];
-    if (!PN.printer || !PRINTERS.includes(PN.printer)) PN.printer = PRINTERS.includes(PRINTER) ? PRINTER : (PRINTERS[0] || "");
+    if (!PN.printer || !PRINTERS.includes(PN.printer)) {
+      PN.printer = await pnDefaultPrinter();
+      if (!PRINTERS.includes(PN.printer)) PN.printer = PRINTERS.includes(PRINTER) ? PRINTER : (PRINTERS[0] || "");
+    }
   } catch (e) {}
   paintPrinterOptions();
   await loadPnInfo();
@@ -1541,12 +1622,15 @@ function printChoices(isThreeMf) {
   if ($("preorient").checked) c.reorient = true;
   return c;
 }
-const copiesNow = () => Math.min(20, Math.max(1, Math.round(Number($("mwcopies").value) || 1)));
+const copiesNow = () => Math.min(20, Math.max(1, Math.round(Number($("pncopies").value) || 1)));
 
 // Step 1: upload or link, then a draft request carrying the model's plates and colours.
 function pnNewModel() {
   PN.id = null; PN.reqPrinter = null; PN.facts = null; PN.name = ""; PN.status = "";
-  PN.sliced = false; PN.fileId = null; PN.meta = null; PN.slots = []; PN.files = null; PN.stale = false;
+  PN.sliced = false; PN.fileId = null; PN.meta = null; PN.slots = []; PN.files = null; PN.stale = false; PN.url = "";
+  PN.gcode = false; PN.fits = null;  // gcode: an uploaded .gcode.3mf, already sliced; fits: {alias: reason|null} for it
+  PN.dropped = new Set(); PN.slicedKey = null; PN.running = PN.requesting = false; PN.again = false; PN.sliceFailed = false; PN.pickerFor = null;
+  $("pnlinknote").hidden = true; $("pncopies").value = 1; paintPorca();
   pnEdit = 1;
   $("s1file").hidden = true; $("s1status").hidden = true; $("s1cols").innerHTML = "";
   $("s1files").hidden = true; $("s1files").textContent = "";
@@ -1555,7 +1639,7 @@ function pnNewModel() {
   paintSteps();
 }
 function pnProgress(text, bad = false) {
-  const el = PN.sliced ? $("pnsliceprog") : $("s1status");
+  const el = PN.running || PN.sliced ? $("pnsliceprog") : $("s1status");
   el.hidden = !text; el.textContent = text; el.classList.toggle("bad", bad && !!text);  // a failure stands out from the progress notes
 }
 function pnFilePicker() {
@@ -1584,17 +1668,21 @@ function pnPreview(fileId, img) {
 }
 // Another file set or copy count makes the last slice stale: hide its result and let Slice run again.
 function pnStale() {
+  if (PN.gcode) return;  // a sliced file has no settings to go stale: changing the printer keeps the result
   pnPreview(null, $("pnthumb")); pnPreview(null, $("cthumb"));
+  if (PN.fileId != null) (PN.dropped ||= new Set()).add(PN.fileId);  // the server record stays "ready": never show it again
+  PN.slicedKey = null;  // no result matches the settings any more: the next panel close slices, even if they are changed back
   if (!PN.id || !PN.sliced) return;
   PN.sliced = false; PN.fileId = null; PN.meta = null; PN.stale = true;  // the poll must not re-arm it
   $("pnresult").hidden = true; $("pnsliceprog").hidden = true; $("pnwarn").hidden = true; $("pnmeta").textContent = "";
+  if (PN.running) pnProgress("Slicing again with your changes…");  // its result is dropped when it ends
   paintSteps();  // re-enables Slice; #pnprint starts PN.fileId, so it cannot send the old slice
 }
 $("s1files").onchange = () => {
   PN.files = [...$("s1files").querySelectorAll("input:checked")].map(t => Number(t.dataset.i));
   pnStale();
 };
-$("mwcopies").addEventListener("input", pnStale);
+$("pncopies").addEventListener("input", () => { pnStale(); paintSteps(); });
 // Any slicing setting changed after a slice makes its result stale too: one delegated listener per step.
 for (const id of ["step2", "step3"]) for (const ev of ["change", "input"]) $(id).addEventListener(ev, pnStale);
 function pnModelReady() {
@@ -1608,6 +1696,28 @@ function pnModelReady() {
   pnEdit = PN.facts && PN.facts.files && PN.facts.files.length > 1 ? 1 : 0;
   paintSteps();
   loadPnInfo();
+  pnAutoSlice();
+}
+// Everything a slice depends on: a slice is worth starting only when this differs from the last one started.
+function pnSliceKey() {
+  return JSON.stringify({ id: PN.id, printer: PN.printer, slots: PN.slots, copies: copiesNow(), mode: pnMode(),
+    choices: printChoices(/\.3mf$/i.test(PN.name || "")), files: PN.files || null, plate: pnPlate() });
+}
+// The one automatic slice (server load: OrcaSlicer is heavy). Only when no panel is open, the job is complete and
+// the slice key changed; one slice at a time, a change meanwhile is picked up by pnPoll when the running one ends.
+function pnAutoSlice() {
+  if (PN.gcode && !PN.id || pnEdit !== 0) return;  // a sliced file has nothing to slice
+  if (!(PN.id && PN.facts && PN.info && PN.slots.length && !PN.slots.some(s => !s))) return;
+  if (PN.facts.files && !(PN.files || []).length) return;
+  if ((PN.facts.plates || 1) > 1 && !pnPlate()) {  // the plate picker slices once a plate is tapped
+    if (!$("tab-new").offsetParent) return;  // never pop it up over another tab: it opens when Print now is shown
+    if (PN.pickerFor !== PN.id) { PN.pickerFor = PN.id; openPlatePicker(); }
+    return;
+  }
+  if (pnSliceKey() === PN.slicedKey) return;
+  if (PN.running) { PN.again = true; return; }
+  if (PN.sliced) return;  // an old result (Ready to print) is not ours to redo
+  $("pnslice").onclick();
 }
 // The app's two uploads share the key and the refusals: /model/ goes to the slicer, /upload/ stores a sliced file.
 async function putFile(path, f) {
@@ -1632,11 +1742,10 @@ document.addEventListener("change", async e => {
 $("mfile").onchange = async () => {
   const f = $("mfile").files[0]; $("mfile").value = ""; if (!f) return;
   if (f.size > 100 * 1024 * 1024) return toast("File too big: 100 MB max");
-  if (/\.gcode\.3mf$/i.test(f.name)) {  // already sliced: a ready file for the Files page, not a slice request
+  if (/\.gcode\.3mf$/i.test(f.name)) {  // already sliced: stays in Print now, only on a printer it fits
     try {
-      await putFile(`/upload/${encodeURIComponent(f.name)}`, f);
+      await pnSliced(await putFile(`/upload/${encodeURIComponent(f.name)}`, f));
       toast(`Sliced file added: ${f.name}`);
-      showFiles();
     } catch (e) { toast(e.message, 12000); }
     return;
   }
@@ -1652,73 +1761,55 @@ $("mfile").onchange = async () => {
     pnModelReady();
   } catch (e) { pnProgress(e.message); }
 };
-$("mwsend").onclick = async () => {
-  const url = mwLink($("mwurl").value) || $("mwurl").value.trim();
-  if (!url) return toast("Paste a MakerWorld or Printables link, or use Upload");
-  if (/makerworld/.test(url)) mwWanted = true;
-  if (!ninfo) await loadStep2();
-  const printer = PN.printer || PRINTER;
-  pnNewModel();
+let pnFetching = false;  // a second paste/Enter during a fetch must not reset the running job
+async function pnFetch(text) {
+  if (pnFetching) return;
+  const url = pnLink(text);
+  $("pnlinknote").hidden = !!url || !String(text).trim();
+  if (!url) return;
+  pnFetching = true;
   try {
+    if (!ninfo) await loadStep2();
+    const printer = PN.printer || PRINTER;
+    pnNewModel();
+    PN.url = url;
     if (!serverSlicer()) {
       await rpc("request_print", { url, copies: copiesNow() });
-      $("mwurl").value = ""; paintPorca();
+      PN.url = ""; $("pnurl").value = ""; paintPorca();
       pnProgress("");
       return toast("Sent to Orca-Cad");
     }
     const r = await rpc("request_print", { url, copies: copiesNow(), draft: true, printer });
     PN.id = r.request_id; PN.reqPrinter = printer; PN.name = url;
-    $("mwurl").value = ""; paintPorca();
+    $("pnurl").value = ""; paintPorca();
     pnProgress("Fetching…");
     paintSteps();
   } catch (e) { pnProgress(""); toast(e.message); }
-};
+  finally { pnFetching = false; }
+}
 $("porca").onclick = async () => {
   try {
-    const url = mwLink($("mwurl").value) || $("mwurl").value.trim();
+    const url = pnLink($("pnurl").value) || PN.url;
     if (!url) return;
     await rpc("request_print", { url, copies: copiesNow(), engine: "orca" });
-    $("mwurl").value = ""; $("mwcopies").value = 1; paintPorca();
+    $("pnurl").value = ""; $("pncopies").value = 1; PN.url = ""; paintPorca();
     toast("Sent to Orca-Cad");
   } catch (e) { toast(e.message); }
 };
-$("mwurl").addEventListener("paste", e => {
-  const d = e.clipboardData, link = d && mwLink(d.getData("text/uri-list") + " " + d.getData("text/plain") + " " + d.getData("URL"));
-  if (link) { e.preventDefault(); $("mwurl").value = link; paintPorca(); }
+$("pnurl").addEventListener("paste", e => {
+  const d = e.clipboardData, text = d ? d.getData("text/uri-list") + " " + d.getData("text/plain") + " " + d.getData("URL") : "";
+  const link = pnLink(text);
+  if (link) { e.preventDefault(); $("pnurl").value = link; pnFetch(link); }
+  else $("pnlinknote").hidden = !text.trim();
 });
-
-// MakerWorld sign-in: the account service emails a code; the session token stays on Pygmy.
-let mwEmail = null, mwStatus = null;
-async function showMwLogin() {
-  const st = await rpc("mw_status", {}).catch(() => ({}));
-  mwEmail = st.email || null;
-  $("mwemail").hidden = false;  // always editable: a wrong saved email must be fixable (2026-11-15)
-  $("mwemail").value = mwEmail || "";
-  $("mwcode").value = "";
-  $("mwsendcode").disabled = false;
-  $("mwlogin").hidden = false;
-}
-$("mwsendcode").onclick = () => act(async () => {
-  const email = ($("mwemail").value || "").trim();
-  await rpc("mw_login_start", { email });
-  mwEmail = email;
-  $("mwsendcode").disabled = true;  // once sent, only Resend (the user): a second tap voids the first code
-}, "Code sent");
-$("mwsignin").onclick = () => act(async () => {
-  await rpc("mw_login_code", { code: $("mwcode").value.trim() });
-  $("mwlogin").hidden = true; mwStatus = null; loadNew();
-}, "Signed in");
-$("mwresend").onclick = () => act(() => rpc("mw_login_start", { email: $("mwemail").value.trim() || mwEmail }), "Code sent");
-$("mwlater").onclick = () => $("mwlogin").hidden = true;
+$("pnurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); pnFetch($("pnurl").value); } });
 
 // iOS ignores user-scalable=no in Safari: block the pinch gesture itself.
 document.addEventListener("gesturestart", e => e.preventDefault());
 // Links copied from the site apps may arrive only as a URL item or inside share text: pick the link out.
-const mwLink = t => (String(t).match(/https:\/\/(www\.)?(makerworld|printables)\.com\/\S+/) || [""])[0];
+const pnLink = t => (String(t).match(/https:\/\/(www\.)?(printables|thingiverse)\.com\/\S+/) || [""])[0];
 const asked = new Set();
-let mwAsked = false, mwWanted = false;  // the MakerWorld code sheet pops by itself once per page load; Answer still opens it
 function answer(r) {
-  if (mwNote(r)) return showMwLogin();
   // A plate question gets the plate list; anything else stays free text.
   if (/plate/i.test(r.note || "")) return askPlate(r);
   // ponytail: native prompt() is the popup; a styled sheet only if it gets in the way.
@@ -1748,11 +1839,10 @@ $("platepick").onclick = e => {
     if (then) await then();
   }, `Plate: ${plateLabel(plate) || plate}`);
 };
-// A blocked request still needs the user (a MakerWorld code): ask once for each new question.
+// A blocked request still needs the user: ask once for each new question.
 function offerAnswer(q) {
   const b = q.find(r => r.status === "blocked" && !asked.has(r.id + ":" + r.note));
-  // MakerWorld code: only right after a MakerWorld link fetched on this page, never just for opening the app (the user)
-  if (b && !document.hidden && !(mwNote(b) && (mwAsked || !mwWanted))) { asked.add(b.id + ":" + b.note); if (mwNote(b)) mwAsked = true; answer(b); }
+  if (b && !document.hidden) { asked.add(b.id + ":" + b.note); answer(b); }
 }
 async function watchRequests() {
   if (token && !document.hidden && $("confirm").hidden && $("dev").hidden) {
@@ -1785,16 +1875,61 @@ async function pnReady(r) {
   $("pnsliceprog").hidden = true;
   $("pnmeta").textContent = m
     ? `${Math.round(m.time_s / 60)} min${m.weight_g != null ? ` · ${Math.round(m.weight_g)} g` : ""}${m.plate ? ` · ${plateLabel(m.plate)}` : ""}` : "";
-  const w = pnWarnings(m);
-  $("pnwarn").hidden = !w.length; $("pnwarn").textContent = w.join(" ");
-  const busy = !!(PN.info && PN.info.free === false);
+  pnWarnPaint();
   $("pnresult").hidden = false;
+  pnBusyPaint();
+  pnGcodeGate();
+  paintSteps();
+}
+function pnWarnPaint() {
+  const w = pnWarnings(PN.meta);
+  $("pnwarn").hidden = !w.length; $("pnwarn").textContent = w.join(" ");
+}
+function pnBusyPaint() {
+  const busy = !!(PN.info && PN.info.free === false);
+  $("pnacts").hidden = false;
   $("pnprint").hidden = busy;
   $("pnbusy").hidden = !busy;
   $("pnbusy").textContent = PN.info && PN.info.not_free_reason
     ? `Can't start now: ${PN.info.not_free_reason.replace(/^./, (c) => c.toLowerCase())}. You can add this job to its queue.`
     : "The printer is busy: add this job to its queue.";
-  paintSteps();
+}
+// A sliced file prints only where it was sliced for: with no matching printer there is no PRINT and no queue.
+function pnGcodeGate() {
+  if (!PN.gcode || PN.id || !PN.fits || PN.fileId == null) return;  // only an uploaded sliced file, never a request
+  if (PN.fits[PN.printer] === null) { pnWarnPaint(); return pnBusyPaint(); }  // the chosen printer fits: its warnings and busy state, same result
+  const ok = PRINTERS.filter(a => PN.fits[a] === null);
+  if (ok.length) {  // the chosen printer does not fit but another does: never leave PRINT/queue up, move to the default fitting one
+    $("pnacts").hidden = true; $("pnbusy").hidden = true;
+    pnDefaultPrinter(ok).then(a => { PN.printer = a; PN.info = null; paintPrinterOptions(); return loadPnInfo(); });
+    return;
+  }
+  $("pnacts").hidden = true; $("pnbusy").hidden = true; $("pnprint").hidden = true;
+  $("pnwarn").hidden = false;
+  const off = PRINTERS.filter(a => PN.fits[a] === "unknown").length;  // offline or not answering: not checked
+  $("pnwarn").textContent = `Sliced for ${PN.model} with a ${PN.nozzle} mm nozzle: `
+    + (off ? `none of your online printers matches (${off} offline).` : "none of your printers matches.");
+}
+// A .gcode.3mf stays in Print now: asked once per printer (server load), then only fitting printers are offered.
+async function pnSliced(file) {
+  pnNewModel();  // before the first await: loadNew must see a sliced-file job and leave PN.printer alone
+  PN.gcode = true; PN.name = file.name; PN.model = file.model; PN.nozzle = file.nozzle;
+  if (!ninfo) await loadStep2();
+  PN.facts = { plates: 1, colors: [] };
+  pnEdit = 0;
+  const fits = {};
+  await Promise.all(PRINTERS.map(async alias => {
+    try { fits[alias] = (await rpc("printer_info", { printer: alias, file_id: file.file_id })).fits ?? null; }
+    catch (e) { fits[alias] = "unknown"; }
+  }));
+  PN.fits = fits;
+  const ok = PRINTERS.filter(a => fits[a] === null);
+  PN.printer = ok.length ? await pnDefaultPrinter(ok) : (PN.printer || PRINTER);
+  PN.info = null; paintPrinterOptions();
+  await loadPnInfo();
+  PN.sliced = true; PN.fileId = file.file_id;
+  await pnReady({ file_id: file.file_id });
+  loadQueue();
 }
 // Several plates (a bundle that does not fit one plate, or a multi-plate project sliced whole): one row each.
 async function pnReadyMany(r) {
@@ -1834,6 +1969,7 @@ $("pnplates").onclick = e => {
   const ids = b.dataset.pall ? PN.plateIds.slice() : [Number(b.dataset.pq)];
   act(async () => {
     for (const id of ids) await rpc("queue_add", { file_id: id, own: true, printer });
+    pnRememberPrinter(printer);
     PN.plateIds = PN.plateIds.filter(id => !ids.includes(id));
     if (PN.plateIds.length) { paintPlates(); return loadQueue(); }
     // Every plate is queued: close the request (each "started" moves a multi-plate request on by one plate)
@@ -1850,25 +1986,40 @@ async function pnApply(r) {
       pnModelReady();
     }
   } else if (r.status === "blocked") {
-    pnProgress("Needs you: " + enNote(r.note || "MakerWorld login needed"));
+    pnProgress("Needs you: " + enNote(r.note || "Needs your answer"));
     offerAnswer([r]);
   } else if (r.status === "pending" || r.status === "working") {
-    pnProgress(PN.sliced ? "Slicing…" : "Fetching…");
-  } else if (r.status === "ready" && r.file_id != null && !PN.stale) {
+    pnProgress(PN.running && PN.slicedKey !== pnSliceKey() ? "Slicing again with your changes…"
+      : PN.running || PN.sliced ? "Slicing…" : "Fetching…");
+  } else if (r.status === "ready" && r.file_id != null && (PN.running || !PN.stale) && !(PN.dropped && PN.dropped.has(r.file_id))) {
+    const ended = PN.running, again = PN.again;
+    PN.running = false; PN.again = false;
+    // The settings changed while it ran: this result is for an old key, drop it and slice the new one
+    if (ended && (PN.stale || PN.slicedKey !== pnSliceKey())) {
+      (PN.dropped ||= new Set()).add(r.file_id);  // the next poll sees the same "ready" record: ignore it
+      PN.sliced = false; PN.fileId = null; PN.stale = false; $("pnsliceprog").hidden = true; paintSteps();
+      pnAutoSlice();
+      return;
+    }
     if (PN.fileId !== r.file_id) await pnReady(r);
     else paintSteps();
   } else if (r.status === "failed") {
     $("pnresult").hidden = true;
+    const again = PN.again;
+    PN.running = false; PN.again = false;
     PN.sliced = !!PN.facts;  // a fetch that failed speaks in step 1, a slice in step 4
+    PN.sliceFailed = !!PN.facts;  // shows "Slice again"
     pnProgress(enNote(r.note || "Slicing failed"), true);
+    paintSteps();
+    if (again) pnAutoSlice();
   }
 }
 async function pnPoll() {
-  if (!PN.id || !PN.reqPrinter) return;
+  if (!PN.id || !PN.reqPrinter || PN.requesting) return;
   try {
     const q = (await rpc("print_requests", { printer: PN.reqPrinter })).requests;
     const r = q.find(x => x.id === PN.id);
-    if (r) await pnApply(r);
+    if (r && !PN.requesting) await pnApply(r);  // while slice_request is out, the record is still the previous one
   } catch (e) {}
 }
 // Multi-plate project (the user 2026-11-15): a sheet with each plate's thumbnail and a short description.
@@ -1891,10 +2042,12 @@ function openPlatePicker() {
   $("platesheet").hidden = false;
 }
 $("pnslice").onclick = async () => {
+  if (PN.running || PN.requesting) return;
   if (!PN.id || !PN.facts) return toast("Add a model first");
   if ((PN.facts.plates || 1) > 1 && !pnPlate()) return openPlatePicker();
   if (PN.facts.files && !(PN.files || []).length) return toast("Pick at least one file");
   if (!PN.info || PN.slots.some(s => !s)) return toast("Pick a spool for every colour");
+  PN.slicedKey = pnSliceKey(); PN.running = PN.requesting = true; PN.again = false; PN.sliceFailed = false;  // before the await: one slice at a time
   try {
     // One slot per model colour; a printer without AMS sends its one spool for every colour.
     const ncol = Math.max(1, ((PN.facts || {}).colors || []).length);
@@ -1903,14 +2056,14 @@ $("pnslice").onclick = async () => {
       ...(PN.facts.files ? { files: PN.files } : {}) },
       copies: copiesNow(), standard: !$("pcustom").checked, printer: PN.printer,
       ...((PN.facts.plates || 1) > 1 ? { plate_no: pnPlate() } : {}) });
-    PN.sliced = true; PN.reqPrinter = PN.printer; PN.fileId = null; PN.stale = false;
+    PN.sliced = true; PN.reqPrinter = PN.printer; PN.fileId = null; PN.stale = false; PN.requesting = false;
     pnEdit = 0;
     $("pnresult").hidden = true;
     $("s1status").hidden = true;
     pnProgress("Slicing…");
     paintSteps();
     pnPoll();
-  } catch (e) { toast(e.message); }
+  } catch (e) { PN.running = PN.requesting = false; PN.sliceFailed = true; paintSteps(); toast(e.message); }
 };
 // `rest`: the other plates of the same model, queued behind this one once the print has started.
 async function pnStartPrint(fileId, reqId, printer, rest = []) {
@@ -1924,6 +2077,7 @@ async function pnStartPrint(fileId, reqId, printer, rest = []) {
       toast("Sending the file to the printer… waiting for it to start (up to 3 minutes)", 240000);
       try {
         await rpc("confirm_print_start", { token: t, idempotency_key: key(), printer: alias });
+        pnRememberPrinter(alias);
       } finally {
         $("pnsliceprog").hidden = true; $("pnprint").disabled = $("pnqueue").disabled = false;
       }
@@ -1944,12 +2098,13 @@ async function pnStartPrint(fileId, reqId, printer, rest = []) {
 }
 $("pnprint").onclick = () => PN.fileId && pnStartPrint(PN.fileId, PN.id, PN.printer);
 $("pnqueue").onclick = () => PN.fileId && act(async () => {
-  await rpc("queue_add", { file_id: PN.fileId, own: true, printer: PN.printer || PRINTER });
+  await rpc("queue_add", { file_id: PN.fileId, own: !PN.gcode, printer: PN.printer || PRINTER });  // an uploaded sliced file is the user's: removing the job must not delete it
+  pnRememberPrinter(PN.printer || PRINTER);
   pnReset();
 }, "Added to queue");
 // Cancel: drop the project in Print now (the open request too), keep printer and spools list
 $("pnclear").onclick = () => {
-  if (!confirm("Cancel this project? It is removed from Print now.")) return;
+  if (!confirm(pnEdit === 4 ? "Close this file? It stays in Ready to print." : "Cancel this project? It is removed from Print now.")) return;
   if (PN.id && !PN.sliced) rpc("cancel_request", { request_id: PN.id }).catch(() => {});
   pnReset();
 };
@@ -1957,11 +2112,12 @@ function pnReset() {
   const printer = PN.printer || PRINTER;
   PN = { id: null, reqPrinter: null, facts: null, name: "", status: "", sliced: false, fileId: null, meta: null, slots: [], printer };
   pnEdit = 0;
+  $("pnlinknote").hidden = true;
   $("s1file").hidden = true; $("s1status").hidden = true; $("s1cols").innerHTML = "";
   $("s1files").hidden = true; $("s1files").textContent = "";
   $("pnresult").hidden = true; $("pnsliceprog").hidden = true; $("pnwarn").hidden = true; $("pnmeta").textContent = "";
   $("pnbusy").hidden = true;
-  $("mwurl").value = ""; $("mwcopies").value = 1; paintPorca();
+  $("pnurl").value = ""; $("pncopies").value = 1; paintPorca();
   paintSpools(); paintSteps(); loadQueue();
 }
 
@@ -1998,9 +2154,10 @@ $("pnready").onclick = async e => {
   let r = null;
   try { r = (await rpc("print_requests", {})).requests.find(x => x.id === Number(b.dataset.rr)); } catch (err) { return toast(err.message); }
   if (!r || r.status !== "ready") return loadReady();
+  pnNewModel();  // a clean job: a running slice or an uploaded sliced file of the old one must not touch this one
   PN.id = r.id; PN.reqPrinter = PN.printer = r.printer; PN.name = r.file_name || "Model";
   PN.facts = { plates: remainingPlates(r).length, colors: [] }; PN.slots = []; PN.sliced = true; PN.fileId = null; PN.stale = false;
-  pnEdit = 4;
+  pnEdit = 4; paintPrinterOptions();
   $("pnready").hidden = true;
   await pnReady({ ...r, plates: remainingPlates(r) });
 };
@@ -2066,7 +2223,8 @@ $("filescard").onclick = e => {
   }
 };
 async function loadNew() {
-  if (!PN.printer) PN.printer = PRINTER;
+  if (!PN.id && !PN.fileId && !PN.gcode) PN.printer = await pnDefaultPrinter();  // a fresh job starts on the printer that is free
+  else if (!PN.printer) PN.printer = PRINTER;
   await loadStep2();
   await loadQueue();
   if (PN.id) pnPoll();
@@ -2088,8 +2246,11 @@ $("save").onclick = async () => {
 function selectPrinter(a) {
   stopWebrtc(); camKind = null; camUrls = null;
   PRINTER = a; try { localStorage.setItem("pygmy.printer", a); } catch (x) {}
-  PN.printer = a; PN.slots = []; paintPrinterOptions(); paintSteps();
+  editSlot = null; amsSel = 0; spoolHold = null; slotHold = null;  // per-printer state of the old printer
+  // The header picker switches camera and status; an open Print now job keeps its printer (changed only in Print now)
+  if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); }
   $("pname").textContent = nameOf(a); refreshFil();
+  if ($("tab-fil").offsetParent) loadFil();
   camAt = 0; $("cammsg").hidden = false; $("cam").removeAttribute("src");
   prevJob = ""; showPreview(null);
   rpc("status", {}).then(render).catch(() => {});
@@ -2329,7 +2490,7 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
     [{ transform: `translateX(${to > from ? 100 : -100}%)` }, { transform: "none" }], { duration: 250, easing: "ease-out" });
   document.querySelectorAll(".tabs button").forEach(x => x.classList.toggle("on", x === b));
   for (const id of ["tab-new", "tab-fil"]) $(id).hidden = b.dataset.t !== id;
-  $("filesview").hidden = true;
+  $("filesview").hidden = true; $("hdr").hidden = b.dataset.t === "tab-new";  // Print now has its own printer step
   document.querySelector("main").hidden = b.dataset.t !== "main";
   if (b.dataset.t === "tab-fil") loadFil();
   if (b.dataset.t === "tab-new") { loadNew(); loadReady(); }
@@ -2467,7 +2628,7 @@ function paintExtra(s) {
   $("optdots").innerHTML = opts.map(o => `<i class="${o[1] ? "on" : ""}"></i>`).join("");
   if (!$("fans").hidden) paintFans();
   // The status poll repaints Options every 2 s: never while someone is typing in one of its fields.
-  if ((!$("opts").hidden || !$("sets").hidden || !$("mwrows").innerHTML) && !typingInOpts()) paintOpts();
+  if ((!$("opts").hidden || !$("sets").hidden) && !typingInOpts()) paintOpts();
 }
 // The A1 reports a new fan speed seconds later: show what was asked until it does, and never repaint under a finger.
 const fanWant = {};
@@ -2591,26 +2752,11 @@ function devClick(b) {
   if (d === "rm" && confirm(`Remove ${b.dataset.name}? Its key stops working at once.${me ? " This is the device you are using: Pygmy will ask for a key again." : ""}`))
     act(async () => { devs = (await rpc("device_remove", { name: b.dataset.name })).devices; paintOpts(); }, "Device removed");
 }
-function mwOptions() {
-  if (!mwStatus) {
-    rpc("mw_status", {}).then(v => { mwStatus = v; paintOpts(); }).catch(() => {});
-    return `<p class="note">loading…</p>`;
-  }
-  // Sign out forgets the email too, so a wrong one can be replaced
-  return `<div class="row"><span>${mwStatus.logged_in ? "Signed in as " + esc(mwStatus.email || "")
-      : mwStatus.email ? "Not signed in · " + esc(mwStatus.email) : "Not signed in"}</span>`
-    + (mwStatus.logged_in ? "" : `<button class="btn" data-mw="in">Sign in</button>`)
-    + (mwStatus.logged_in || mwStatus.email ? `<button class="btn" data-mw="out">Sign out</button>` : "") + `</div>`;
-}
-function mwClick(b) {
-  if (b.dataset.mw === "in") return showMwLogin();
-  act(async () => { await rpc("mw_logout", {}); mwStatus = null; paintOpts(); }, "Signed out");
-}
 // Options in groups that open with a tap; Printer open at first. Open/closed survives the 2 s repaint.
 const secOpen = { printer: true };
 const sec = (id, title, summary, body) => `<details class="sec" data-sec="${id}"${secOpen[id] ? " open" : ""}>`
   + `<summary><b>${title}</b><span class="note">${summary}</span></summary><div class="secbody">${body}</div></details>`;
-const OPT_BOXES = ["optrows", "setrows", "mwrows"];
+const OPT_BOXES = ["optrows", "setrows"];
 const optAll = sel => OPT_BOXES.flatMap(b => [...$(b).querySelectorAll(sel)]);
 const typingInOpts = () => ["INPUT", "SELECT"].includes(document.activeElement.tagName) && OPT_BOXES.some(b => $(b).contains(document.activeElement));
 function paintOpts() {
@@ -2646,15 +2792,11 @@ function paintOpts() {
     + sec("studio", "Bambu Studio presets", "",
         `<p class="note">Spools set in Bambu Studio with your own filament presets show only the material. Pick the preset files once and Pygmy shows their names: in Bambu Studio's folder, user → your id → filament → base, select all the .json files.</p>`
         + `<label class="btn" style="text-align:center">Choose preset files<input id="studiofiles" type="file" accept=".json,application/json" multiple hidden></label>`);
-  // A build without MakerWorld sign-in says available: false; the comment keeps the box "painted"
-  $("mwrows").innerHTML = mwStatus && mwStatus.available === false ? "<!-- no MakerWorld -->"
-    : sec("mw", "MakerWorld", mwStatus ? (mwStatus.logged_in ? "signed in" : "not signed in") : "", mwOptions());
   for (const id in keep) if ($(id)) $(id).value = keep[id];
   for (const d of optAll("details")) d.ontoggle = () => secOpen[d.dataset.sec] = d.open;
   for (const b of optAll("[data-copy]")) b.onclick = () => copyText(b.dataset.copy);
   for (const b of optAll("[data-n]")) b.onclick = () => notifClick(b);
   for (const b of optAll("[data-d]")) b.onclick = () => devClick(b);
-  for (const b of optAll("[data-mw]")) b.onclick = () => mwClick(b);
   for (const b of optAll("[data-orca-sheet]")) b.onclick = () => { $("orcasheet").hidden = false; paintCloud(); };
   for (const s of optAll("[data-flow]")) s.onchange = () => {
     const mode = s.value;
@@ -2783,6 +2925,16 @@ $("dryclose").onclick = () => { $("dry").hidden = true; };
 $("platefree").onclick = () => act(() => rpc("plate_cleared", {}), "Plate marked clear");
 $("alert").onclick = e => {
   const b = e.target.closest("[data-al]"); if (!b) return;
+  if (b.dataset.al === "answer") {
+    if (busy) return;  // a second tap while the first is being sent would answer twice
+    const { code, label } = b.dataset, action = +b.dataset.id;
+    const send = () => act(async () => {
+      const r = await rpc("prepare_answer", { code, action });
+      await rpc("confirm_answer", { token: r.confirm_token, idempotency_key: key() });
+    }, `Sent: ${label}`);
+    // Tap = the yes; a safety prompt asks first because the printer may be waiting on a physical check.
+    return b.dataset.sec === "1" ? ask(label + "?", { text: "The printer is asking for a safety check. Answer only if you looked." }, label, false, send) : send();
+  }
   const go = { clear: () => rpc("clear_errors", { idempotency_key: key() }), nospag: () => rpc("dismiss_spaghetti", {}),
                pause: () => rpc("pause", { idempotency_key: key() }),
                ignore: () => rpc("ignore", { idempotency_key: key() }) }[b.dataset.al];

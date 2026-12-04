@@ -258,14 +258,6 @@ the head hits the filament cutter.
 </details>
 
 <details>
-<summary><b>MakerWorld (limited)</b></summary>
-
-MakerWorld downloads need a sign-in through a non-public account API, which Pygmy does not use. Download the model on
-MakerWorld in your own browser and pick it with **Upload** in Print now.
-
-</details>
-
-<details>
 <summary><b>Uninstall and clean up</b></summary>
 
 Your printers are not changed by Pygmy: they keep working with their own app, Bambu Handy or Mainsail as before.

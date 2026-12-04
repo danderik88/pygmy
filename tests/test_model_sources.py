@@ -20,8 +20,7 @@ class ModelSources(unittest.TestCase):
 
     def test_link_sources(self):
         for url, source in (("https://www.printables.com/model/123-box", "printables"),
-                            ("https://www.thingiverse.com/thing:42", "thingiverse"),
-                            ("https://makerworld.com/en/models/1", "makerworld")):
+                            ("https://www.thingiverse.com/thing:42", "thingiverse")):
             server.tool_request_print({"printer": "a1", "url": url})
             rid = server.DB.execute("SELECT max(id) FROM print_requests").fetchone()[0]
             self.assertEqual(self.row(rid)[:2], ("pending", source))
@@ -47,7 +46,7 @@ class ModelSources(unittest.TestCase):
         rid = server.upload_model("a1", "a.step", b"x")["request_id"]
         with self.assertRaises(server.ToolError):
             server.tool_reply_request({"printer": "a1", "request_id": rid, "reply": "123456"})
-        server.tool_print_requests({"printer": "a1", "id": rid, "status": "blocked", "note": "Enter the MakerWorld code"})
+        server.tool_print_requests({"printer": "a1", "id": rid, "status": "blocked", "note": "Enter the code"})
         server.tool_reply_request({"printer": "a1", "request_id": rid, "reply": " 123456 "})
         self.assertEqual(self.row(rid)[0::4], ("pending", "123456"))
         with self.assertRaises(server.ToolError):

@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))  # Sibling modules, on the CT and in tests.
-from printer_link import PUSHALL, PrinterLink, as_int, check_fingerprint, supports_flow_cali, with_sequence  # noqa: E402
+from printer_link import PUSHALL, PrinterLink, as_int, build_command, check_fingerprint, supports_flow_cali, with_sequence  # noqa: E402
 from moonraker_link import MoonrakerLink, SPEED_PERCENT  # noqa: E402
 import camera  # noqa: E402
 import spaghetti  # noqa: E402
@@ -45,10 +45,6 @@ import onboard  # noqa: E402
 import preview  # noqa: E402
 import slicer  # noqa: E402
 import fetch  # noqa: E402
-try:
-    import makerworld  # noqa: E402
-except ImportError:  # public build: MakerWorld sign-in needs a non-public account API
-    import makerworld_off as makerworld  # noqa: E402
 import library  # noqa: E402
 
 CFG = {}
@@ -388,9 +384,75 @@ def fault_actions(raw, printer=None):
     return ["resume", "stop"] + (["ignore"] if as_int(raw.get("print_error")) and is_bambu(printer) else [])
 
 
+def _with_err(command):
+    """Payload that names the error it answers (8-hex, as the A1 accepted for resume/ignore) and the job."""
+    def build(fault, raw):
+        code = int(fault["full_code"], 16)
+        if command in ("resume", "ignore"):
+            payload = build_command(command, print_error=code, job_id=raw.get("job_id"))
+            payload["print"].pop("sequence_id", None)
+            return payload
+        if command == "idle_ignore":
+            return {"print": {"command": command, "err": f"{code:08X}", "type": 0}}
+        return {"print": {"command": command, "err": f"{code:08X}", "param": "reserve",
+                          "job_id": str(raw.get("job_id") or "")}}
+    return build
+
+
+def _plain(**body):
+    return lambda fault, raw: {"print": dict(body)}
+
+
+def _clean_print_error(fault, raw):
+    body = {"command": "clean_print_error", "print_error": int(fault["full_code"], 16)}
+    if raw.get("subtask_id"):
+        body["subtask_id"] = str(raw["subtask_id"])
+    return {"print": body}
+
+
+# Bambu's public per-code button ids -> MQTT payload (docs/bambu-interactions.md section 2). Ids missing here
+# (6, 13, 37, 39, 41, 49, 57) are app navigation or need data we do not have: never offered.
+ANSWER_PAYLOADS = {
+    **{i: _with_err("resume") for i in (2, 3, 4, 12, 28)},
+    5: _with_err("stop"),
+    7: _plain(command="ams_control", param="done"),
+    8: _plain(command="ams_control", param="resume"),
+    9: _plain(command="ams_control", param="resume"),
+    11: _clean_print_error,
+    23: _with_err("idle_ignore"),
+    24: _plain(command="refresh_nozzle"),
+    25: _with_err("ignore"), 27: _with_err("ignore"),
+    29: _plain(command="buzzer_ctrl", mode=0),
+    34: _plain(command="ams_control", param="resume"),
+    35: _plain(command="auto_stop_ams_dry"),
+    51: _plain(command="ams_control", param="abort"),
+    54: _plain(command="close_air_filt"),
+    75: _plain(command="ams_control", param="resume", mc_remind_disable=True),
+}
+ANSWER_LABELS = {
+    2: "Resume printing", 3: "Resume (defects acceptable)", 4: "Resume (problem solved)",
+    12: "Filament loaded, resume", 28: "Problem solved, resume", 5: "Stop printing",
+    7: "Filament extruded, continue", 8: "Not extruded yet, retry", 9: "Finished, continue",
+    11: "OK", 23: "No reminder next time", 24: "Recheck nozzle", 25: "Ignore, don't remind",
+    27: "Ignore and resume", 29: "Turn off the fire alarm", 34: "Retry (problem solved)",
+    35: "Stop drying", 51: "Abort", 54: "Disable purification for this print",
+    75: "Ignore, don't remind (AMS)",
+}
+# These name the error code, which we only know for an 8-hex print_error (an HMS full code is 16 hex).
+ANSWER_NEEDS_ERR = {2, 3, 4, 12, 28, 5, 11, 23, 25, 27}
+
+
+def answers_for(fault):
+    """The fault's catalogue buttons we can send, as {id, label}, in catalogue order."""
+    plain_error = len(fault.get("full_code") or "") == 8
+    return [{"id": i, "label": ANSWER_LABELS[i]} for i in fault.get("actions") or []
+            if i in ANSWER_PAYLOADS and (plain_error or i not in ANSWER_NEEDS_ERR)]
+
+
 def attention(raw, printer=None):
     actions = fault_actions(raw, printer)
-    found = [{"handling": hms_handling(e), "description": e.get("description"), "actions": actions}
+    found = [{"handling": hms_handling(e), "description": e.get("description"), "actions": actions,
+              "code": e.get("full_code"), "answers": answers_for(e)}
              for e in raw.get("hms_errors") or []]
     record_error_codes(raw, printer or "")
     # A Klipper error seen while idle (e.g. a probe miss during homing): shown and notified, not an active HMS fault.
@@ -405,6 +467,7 @@ def status_dict(args):
     raw = status_of(args)
     result = {key: raw.get(key) for key in STATUS_FIELDS}
     result["printer"] = args["printer"]
+    result["filament_change"] = filament_change(raw)
     result["hms_count"] = len(raw.get("hms_errors") or [])
     result["attention"] = attention(raw, args["printer"])
     if DB is not None:
@@ -700,7 +763,7 @@ def open_db(path):
                 "ALTER TABLE print_requests ADD COLUMN note TEXT",
                 "ALTER TABLE print_requests ADD COLUMN plates TEXT",
                 "ALTER TABLE print_requests ADD COLUMN next_plate INTEGER DEFAULT 0",
-                "ALTER TABLE print_requests ADD COLUMN source TEXT DEFAULT 'makerworld'",
+                "ALTER TABLE print_requests ADD COLUMN source TEXT DEFAULT 'link'",
                 "ALTER TABLE print_requests ADD COLUMN file_name TEXT",
                 "ALTER TABLE print_requests ADD COLUMN file_size INTEGER",
                 "ALTER TABLE print_requests ADD COLUMN reply TEXT",
@@ -1441,20 +1504,30 @@ def filaments_feed(filaments, raw):
     return tuple(feed)
 
 
-def check_compatible(profile, upload, raw, color=None, file_id=None):
+def file_fits(profile, upload, raw):
+    """Model and mounted nozzle of a sliced file against a printer: None if it fits, else the reason."""
     expected = profile.get("slicer_model")
     # OrcaSlicer's MyKlipper presets write "Generic Klipper Printer" in the file for our "Other Klipper printer"
     same = upload["model"] == expected or (expected, upload["model"]) == ("Other Klipper printer", "Generic Klipper Printer")
     if not expected or not same:
         return f"file affettato per il modello {upload['model']}, serve {expected}"
     if profile.get("kind") == "moonraker":
-        return None  # Klipper: no AMS feed or MQTT nozzle to compare; the ACE tool mapping is the user's macro
-    ams = onboard.ams_trays(raw.get("ams"))
-    if not ams and raw.get("tray_now") == NO_FILAMENT_TRAY:
-        return "nessun filamento caricato"
+        return None  # Klipper: no MQTT nozzle to compare
     mounted = (raw.get("nozzles") or [{}])[0].get("nozzle_diameter")
     if mounted != upload["nozzle"]:
         return f"ugello montato {mounted}, il file richiede {upload['nozzle']}"
+    return None
+
+
+def check_compatible(profile, upload, raw, color=None, file_id=None):
+    reason = file_fits(profile, upload, raw)
+    if reason:
+        return reason
+    if profile.get("kind") == "moonraker":
+        return None  # Klipper: no AMS feed to compare; the ACE tool mapping is the user's macro
+    ams = onboard.ams_trays(raw.get("ams"))
+    if not ams and raw.get("tray_now") == NO_FILAMENT_TRAY:
+        return "nessun filamento caricato"
     if file_id is not None:
         try:
             picked = chosen_feed(file_id, raw)
@@ -1820,6 +1893,9 @@ def cfg_machine_of(printer):
 def tool_printer_info(args):
     printer_id(args)
     alias = args["printer"]
+    file_id = args.get("file_id")
+    if file_id is not None and (type(file_id) is not int or DB is None or DB.execute("SELECT 1 FROM uploads WHERE file_id=?", (file_id,)).fetchone() is None):
+        raise ToolError("File not found")
     raw = read_status(alias)
     try:
         model = load_profile(alias).get("model")
@@ -1872,6 +1948,7 @@ def tool_printer_info(args):
                     "user_processes": sorted(user_preset_pools(alias)[2]),
                     "default_process": default_process_of(alias)},
         **({"options": options} if options else {}),
+        **({"fits": file_fits(load_profile(alias), load_upload(file_id), raw)} if file_id is not None else {}),
     })
 
 
@@ -2540,12 +2617,96 @@ def _unload_temp(raw):
     return temp if isinstance(temp, (int, float)) and temp >= 180 else 210
 
 
+def _active_fault(alias, code):
+    fault = next((f for f in read_status(alias).get("hms_errors") or [] if f.get("full_code") == code), None)
+    if fault is None:
+        raise ToolError("La stampante non lo chiede più")
+    return fault
+
+
+def tool_prepare_answer(args):
+    printer_id(args)
+    alias, code, action = args["printer"], args.get("code"), args.get("action")
+    if not is_bambu(alias):
+        raise ToolError(f"{alias} è una stampante Klipper: nessun prompt Bambu a cui rispondere")
+    with COMMAND_LOCK:
+        direct_ready("prepare_answer", alias, None)
+        fault = _active_fault(alias, code)
+        offered = {a["id"]: a["label"] for a in answers_for(fault)}
+        if type(action) is not int or action not in offered:
+            raise ToolError(f"Risposta {action} non disponibile per {code}: usa uno degli id in attention[].answers")
+        summary = f"Rispondere '{offered[action]}' al messaggio {code} su {alias}: {fault.get('description')}"
+        return issue_token(alias, "answer", {"code": code, "action": action}, summary)
+
+
+def tool_confirm_answer(args):
+    def send(params):
+        alias = args["printer"]
+        fault = _active_fault(alias, params["code"])  # re-read: the prompt may have gone while the user thought
+        if params["action"] not in {a["id"] for a in answers_for(fault)}:
+            raise ToolError("La stampante non lo chiede più")
+        link = link_of(alias)
+        with link.lock:
+            raw = dict(link.raw)
+        payload = ANSWER_PAYLOADS[params["action"]](fault, raw)
+        return link.publish(with_sequence(payload)), json.dumps(payload, ensure_ascii=False)
+    return run_direct("confirm_answer", args, "answer", None, None, send,
+                      after_sent=lambda alias: AXES.pop(alias, None))
+
+
+def _has_ams(raw):
+    return any(isinstance(u, dict) for u in raw.get("ams") or [])
+
+
+def external_loaded(raw):
+    """True/False for the external spool, None when unknown (also Klipper, or an AMS slot is the active one)."""
+    tray = raw.get("tray_now")
+    if not isinstance(tray, int) or isinstance(tray, bool):
+        return None
+    if _has_ams(raw):  # the sensor and the slot number say nothing about the external spool once an AMS is feeding
+        return True if tray == 254 else False if tray == NO_FILAMENT_TRAY else None
+    sensor = raw.get("filament_sensor") is True
+    if tray == 254 or (sensor and tray != NO_FILAMENT_TRAY):
+        return True
+    return False if tray == NO_FILAMENT_TRAY and not sensor else None
+
+
+# Step labels by ams_status low byte (docs/bambu-interactions.md section 3).
+EXTERNAL_STEPS = {2: "Heat the nozzle", 5: "Push new filament into extruder", 6: "Confirm extruded", 7: "Purge old filament"}
+AMS_STEPS = {2: "Heat the nozzle", 3: "Cut filament", 4: "Pull back current filament", 6: "Push new filament into extruder",
+             8: "Confirm extruded", 0x0B: "Confirm extruded"}
+
+
+def filament_change(raw):
+    """What the printer is doing while it loads or unloads, or None."""
+    status = raw.get("ams_status")
+    if not isinstance(status, int) or status >> 8 != 1:
+        return None
+    sub = status & 0xFF
+    kind = "unload" if raw.get("stage") == 22 else "load"
+    if raw.get("tray_now") == 254 or not _has_ams(raw):
+        step = EXTERNAL_STEPS.get(sub) or AMS_STEPS.get(sub)
+    elif sub == 5:
+        step = "Push new filament" if kind == "unload" else "Cut or push filament"
+    elif sub == 7:
+        step = "Pull back filament" if kind == "unload" else "Purge old filament"
+    else:
+        step = AMS_STEPS.get(sub)
+    temps = raw.get("temperatures") or {}
+    return {"kind": kind, "step": step or "Working", "nozzle": temps.get("nozzle"), "target": temps.get("nozzle_target")}
+
+
+AT_PRINTER = "Da fare davanti alla stampante: "
+
+
 def tool_prepare_load_filament(args):
     printer_id(args)
     alias = args["printer"]
     with COMMAND_LOCK:
-        direct_ready("prepare_load_filament", alias, parked)
-        summary = f"Carico della bobina esterna su {alias}: l'ugello si scalda."
+        raw = direct_ready("prepare_load_filament", alias, parked)
+        if external_loaded(raw) is True:
+            raise ToolError("filamento già caricato: prima scaricalo")
+        summary = f"{AT_PRINTER}carico della bobina esterna su {alias}: l'ugello si scalda."
         return issue_token(alias, "load_filament", {}, summary)
 
 
@@ -2561,8 +2722,10 @@ def tool_prepare_unload_filament(args):
     alias = args["printer"]
     with COMMAND_LOCK:
         raw = direct_ready("prepare_unload_filament", alias, parked)
+        if external_loaded(raw) is False:
+            raise ToolError("nessun filamento caricato")
         temp = _unload_temp(raw)
-        summary = f"Scarico della bobina esterna su {alias}: l'ugello si scalda (temperatura decisa dalla stampante)."
+        summary = f"{AT_PRINTER}scarico della bobina esterna su {alias}: l'ugello si scalda (temperatura decisa dalla stampante)."
         return issue_token(alias, "unload_filament", {"temp": temp}, summary)
 
 
@@ -2757,7 +2920,7 @@ def spool_profiles(alias):
 # Orca's curr_bed_type names, so Orca-Cad slices for the plate on the bed. The A1 does not store it: Pygmy does.
 PLATE_TYPES = ("Textured PEI Plate", "High Temp Plate", "Cool Plate", "Supertack Plate", "Engineering Plate", "Textured Cool Plate")
 # Free model sites Orca-Cad can download from: the host decides the source.
-SOURCE_URL = re.compile(r"https://(www\.)?(makerworld|printables|thingiverse)\.com/[\w./?=&%#~+:-]{1,400}")
+SOURCE_URL = re.compile(r"https://(www\.)?(printables|thingiverse)\.com/[\w./?=&%#~+:-]{1,400}")
 # A model sent from the phone; Orca-Cad fetches it from GET /requests/<id>/file.
 MODEL_NAME = re.compile(r"[\w .()+-]{1,120}\.(stl|3mf|step|stp)", re.IGNORECASE)
 
@@ -3086,7 +3249,7 @@ def tool_request_print(args):
     url = args.get("url")
     match = SOURCE_URL.fullmatch(url) if isinstance(url, str) else None
     if not match:
-        raise ToolError("Serve un link https://makerworld.com, printables.com o thingiverse.com")
+        raise ToolError("Serve un link https://printables.com o thingiverse.com")
     copies = args.get("copies", 1)
     draft = args.get("draft") is True  # fetch only; the app's slice_request picks spools and slices
     engine = "server" if draft else request_engine(args)
@@ -3174,7 +3337,7 @@ def upload_model(alias, name, data, engine=None, choices=None, slot=None, draft=
 
 
 def tool_reply_request(args):
-    """the user answers a blocked request (e.g. the MakerWorld e-mail code): it goes back to pending with the reply."""
+    """the user answers a blocked request (e.g. a code or a choice it needs): it goes back to pending with the reply."""
     printer_id(args)
     rid, text = args.get("request_id"), args.get("reply")
     if type(rid) is not int or not (isinstance(text, str) and 0 < len(text.strip()) <= 300):
@@ -3290,12 +3453,10 @@ def _other_machines(printer):
 
 
 def _fetch_link(rid, source):
-    """(name, data, others) of a link request; makerworld.LoginNeeded bubbles up (-> blocked)."""
+    """(name, data, others) of a link request; errors bubble up (-> failed)."""
     url = DB.execute("SELECT url FROM print_requests WHERE id=?", (rid,)).fetchone()[0]
     if source in ("printables", "thingiverse"):
         return (*fetch.fetch_model(url), None)  # (name, data, others, profile)
-    if source == "makerworld":
-        return (*makerworld.fetch(DB, url), None)[:4]
     raise ToolError("Links are not supported yet")
 
 
@@ -3306,7 +3467,7 @@ def _fetch_request(rid, source):
     if name.endswith(fetch.BUNDLE_EXT):  # several meshes from one page: the app asks which files
         facts["files"] = fetch.bundle_names(data)
     if profile:
-        facts["profile"] = profile  # the MakerWorld print profile, shown in step 1
+        facts["profile"] = profile  # the model's print profile, shown in step 1
     note = ("Also on this page: " + ", ".join(others))[:300] if others else None
     with DB:
         if DB.execute("UPDATE print_requests SET status='draft', facts=?, file_name=?, file_size=?, note=? "
@@ -3415,14 +3576,9 @@ def slice_once():
         else:
             slots = [slot]
         _slice_request(rid, printer, source, file_name, choices_json, slots, copies, stage)
-    except makerworld.LoginNeeded:
-        with DB:
-            DB.execute("UPDATE print_requests SET status='blocked', note='MakerWorld login needed' "
-                       "WHERE id=? AND status='working'", (rid,))
-        return True
     except Exception as err:  # never the secret: note and log carry no URL or token
         note = "Could not slice this model"
-        if isinstance(err, (ToolError, slicer.SliceError, fetch.FetchError, makerworld.LoginFailed)):
+        if isinstance(err, (ToolError, slicer.SliceError, fetch.FetchError)):
             note = str(err) or note
         if isinstance(err, slicer.SliceError) and err.fits_on:
             try:
@@ -3496,7 +3652,7 @@ def tool_print_requests(args):
     keys = ("id", "printer", "url", "created", "status", "file_id", "note", "plates", "plate_index",
             "source", "file_name", "file_size", "reply", "copies", "facts")
     rows = DB.execute("SELECT id, printer, url, created, status, file_id, note, plates, COALESCE(next_plate, 0), "
-                      "COALESCE(source, 'makerworld'), file_name, file_size, reply, COALESCE(copies, 1), facts "
+                      "COALESCE(source, 'link'), file_name, file_size, reply, COALESCE(copies, 1), facts "
                       f"FROM print_requests WHERE printer=? AND status IN ({marks}) ORDER BY id", (printer, *OPEN_REQUESTS)).fetchall()
     out = [dict(zip(keys, row)) for row in rows]
     for r in out:
@@ -3577,7 +3733,7 @@ TOOLS = {
     "status": (tool_status, "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo; notifica = solo informazione (es. scheda SD piena), non blocca la stampante.", schema(), False),
     "list_printers": (tool_list_printers, "Elenco delle stampanti gestite da Pygmy: alias, nome e modello. Nessun access code.", {"type": "object", "properties": {}, "required": []}, False),
     "orca_cloud": (tool_orca_cloud, "Account Orca Cloud, uno solo per tutte le stampanti: stato e accesso con Google, Apple, GitHub o email. Fornisce filamenti e processi; la macchina resta quella della stampante. Azioni: status, login, login_paste, login_done, logout.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Ignorato: l'account e' globale"}, "action": {"type": "string", "enum": ["status", "login", "login_paste", "login_done", "logout"]}, "provider": {"type": "string", "enum": ["google", "apple", "github", "email"]}, "email": {"type": "string"}, "password": {"type": "string"}, "url": {"type": "string", "description": "Indirizzo incollato dall'utente dopo l'accesso nel browser"}}, "required": [], "additionalProperties": False}, True),
-    "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo.", schema(), False),
+    "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo. Con file_id la risposta ha anche fits: null = questa stampante e' adatta al file affettato (modello e ugello), altrimenti il motivo.", optional_props((), **FILE_ID), False),
     "camera_snapshot": (tool_camera_snapshot, "Foto della camera. Da usare solo se l'utente la chiede esplicitamente.", schema(), False),
     "plate_photo": (tool_plate_photo, "Foto del piatto per decidere se e' libero. Segui le regole nella risposta.", schema(), False),
     "hms_diagnose": (tool_hms_diagnose, "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza). Each error lists the tools that can answer it (resume, ignore, stop): use them only with the user's yes; ignore skips a warning the printer asks about.", schema(), False),
@@ -3613,6 +3769,8 @@ TOOLS = {
     "confirm_skip_objects": (tool_confirm_skip_objects, "Esegue il salto di oggetti preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
     "prepare_calibration": (tool_prepare_calibration, "Prepara una calibrazione (livellamento, vibrazioni, rumore motori): gli assi si muovono e il piatto viene sondato." + CONFIRM_RULE, schema(items={"type": "array", "items": {"type": "string", "enum": list(CALIBRATION_BITS)}}), True),
     "confirm_calibration": (tool_confirm_calibration, "Esegue la calibrazione preparata, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
+    "prepare_answer": (tool_prepare_answer, "Prepara la risposta a un messaggio della stampante Bambu (un pulsante di attention[].answers: id e code). I messaggi di sicurezza richiedono il si' dell'utente." + CONFIRM_RULE, schema(code={"type": "string", "description": "attention[].code del messaggio"}, action={"type": "integer", "description": "id del pulsante da attention[].answers"}), True),
+    "confirm_answer": (tool_confirm_answer, "Invia la risposta preparata al messaggio della stampante, dopo il si' dell'utente. Rifiuta se la stampante non lo chiede più." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
     "prepare_load_filament": (tool_prepare_load_filament, "Prepara il carico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE, schema(), True),
     "confirm_load_filament": (tool_confirm_load_filament, "Esegue il carico della bobina esterna preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
     "prepare_unload_filament": (tool_prepare_unload_filament, "Prepara lo scarico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE, schema(), True),
@@ -3628,11 +3786,11 @@ TOOLS = {
     "queue_add": (tool_queue_add, "Mette un file in coda per questa stampante. own=true: la voce possiede il file e quando viene rimossa senza altre voci il file viene eliminato.", optional_props(("file_id",), own={"type": "boolean"}), True),
     "queue_remove": (tool_queue_remove, "Rimuove una voce dalla coda. Se own e nessun altro uso del file, elimina anche il file.", schema(id={"type": "integer"}), True),
     "queue_list": (tool_queue_list, "Coda di questa stampante, la piu' vecchia prima.", schema(), False),
-    "request_print": (tool_request_print, "Mette in coda un link MakerWorld per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://makerworld.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
+    "request_print": (tool_request_print, "Mette in coda un link Printables o Thingiverse per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://www.printables.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
     "slice_request": (tool_slice_request, "Affetta una richiesta in draft: stampante (anche diversa), uno slot per colore del modello, impostazioni, copie. standard=true ignora choices.", optional_props(("id", "slots"), id={"type": "integer"}, slots={"type": "array", "items": {"type": "string"}, "description": "Uno slot per colore, nell'ordine di facts.colors"}, choices={"type": "object"}, copies={"type": "integer", "minimum": 1, "maximum": 20}, standard={"type": "boolean"}), True),
-    "print_requests": (tool_print_requests, "Richieste MakerWorld aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su Pygmy, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False}, False),
-    "reply_request": (tool_reply_request, "Risposta dell'utente a una richiesta blocked (per esempio il codice email MakerWorld): la richiesta torna pending con il campo reply per Orca-Cad.", schema(request_id={"type": "integer"}, reply={"type": "string"}), True),
-    "cancel_request": (tool_cancel_request, "Annulla una richiesta MakerWorld aperta.", schema(request_id={"type": "integer"}), True),
+    "print_requests": (tool_print_requests, "Richieste di link aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su Pygmy, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False}, False),
+    "reply_request": (tool_reply_request, "Risposta dell'utente a una richiesta blocked (per esempio una scelta o un codice richiesti): la richiesta torna pending con il campo reply per Orca-Cad.", schema(request_id={"type": "integer"}, reply={"type": "string"}), True),
+    "cancel_request": (tool_cancel_request, "Annulla una richiesta di link aperta.", schema(request_id={"type": "integer"}), True),
     "prepare_gcode": (tool_prepare_gcode, "Prepara l'invio di G-code grezzo. Pygmy non controlla i limiti del G-code grezzo." + CONFIRM_RULE, schema(gcode={"type": "string", "description": "G-code da inviare, max 2000 caratteri"}), True),
     "confirm_gcode": (tool_confirm_gcode, "Invia il G-code preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
 }
@@ -4422,46 +4580,8 @@ def tool_camera_webrtc(args):
 
 
 # Never in tools/list; call_tool reaches them only with the app header (agents never handle access codes).
-def tool_mw_login_start(args):
-    try:
-        makerworld.login_start(DB, args.get("email"))
-    except makerworld.LoginFailed as err:
-        raise ToolError(str(err))
-    return as_text({"outcome": "code sent"})
-
-
-def tool_mw_login_code(args):
-    try:
-        makerworld.login_code(DB, args.get("code"))
-    except makerworld.LoginFailed as err:
-        raise ToolError(str(err))
-    with DB:
-        n = DB.execute("UPDATE print_requests SET status='pending', note=NULL "
-                       "WHERE status='blocked' AND source='makerworld' AND engine='server' "
-                       "AND note='MakerWorld login needed'").rowcount
-    SLICE_WAKE.set()
-    return as_text({"logged_in": True, "requeued": n})
-
-
-def tool_mw_status(_args):
-    return as_text(makerworld.status(DB))
-
-
-def tool_mw_logout(_args):
-    makerworld.logout(DB)
-    return as_text({"outcome": "logged out"})
-
-
 APP_TOOLS = {
     "discover_printers": (tool_discover_printers, "", {}, True),
-    "mw_login_start": (tool_mw_login_start, "Invia il codice di accesso MakerWorld per email.",
-                       {"type": "object", "properties": {"email": {"type": "string"}}, "required": ["email"]}, True),
-    "mw_login_code": (tool_mw_login_code, "Conferma il login MakerWorld con il codice ricevuto per email.",
-                      {"type": "object", "properties": {"code": {"type": "string"}}, "required": ["code"]}, True),
-    "mw_status": (tool_mw_status, "Stato del login MakerWorld.",
-                  {"type": "object", "properties": {}, "required": []}, True),
-    "mw_logout": (tool_mw_logout, "Disconnette MakerWorld.",
-                  {"type": "object", "properties": {}, "required": []}, True),
     "plate_preview": (tool_plate_preview, "Miniatura di un piatto di un progetto multi-piatto.",
                       {"type": "object", "properties": {"id": {"type": "integer"}, "plate": {"type": "integer"}},
                        "required": ["id", "plate"]}, True),

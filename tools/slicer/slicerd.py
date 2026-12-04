@@ -371,7 +371,7 @@ BBS_CAP = "02.00.00.00"  # newest Bambu Studio 3MF version our Orca opens (Orca 
 
 
 def _cap_bbs_version(path):
-    """MakerWorld 3MFs saved by a newer Bambu Studio (02.07, 2026-11-15) make Orca 2.5 stop with
+    """3MFs saved by a newer Bambu Studio (02.07, 2026-11-15) make Orca 2.5 stop with
     "Unsupported 3MF version" (-24). Rewrite only the version labels to BBS_CAP; geometry and settings stay."""
     try:
         with zipfile.ZipFile(path) as z:

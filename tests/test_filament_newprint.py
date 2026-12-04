@@ -1,4 +1,4 @@
-"""Filament and New print tabs: nozzle, spool, plate, ready files, MakerWorld requests."""
+"""Filament and New print tabs: nozzle, spool, plate, ready files."""
 import io
 import json
 import secrets
@@ -215,7 +215,7 @@ class FilamentNewPrint(unittest.TestCase):
         self.assertIsNone(server.load_upload(3)["plate"])
 
     def test_print_requests_queue(self):
-        url = "https://makerworld.com/en/models/12345-cube"
+        url = "https://www.printables.com/model/12345-cube"
         rid = body(server.tool_request_print({"printer": "a1", "url": url}))["request_id"]
         pending = body(server.tool_print_requests({"printer": "a1"}))["requests"]
         self.assertEqual([(r["id"], r["url"], r["printer"]) for r in pending], [(rid, url, "a1")])
@@ -223,7 +223,7 @@ class FilamentNewPrint(unittest.TestCase):
         self.assertEqual(body(server.tool_print_requests({"printer": "a1"}))["requests"], [])
 
     def test_request_print_copies(self):
-        url = "https://makerworld.com/en/models/1-cube"
+        url = "https://www.printables.com/model/1-cube"
         rid = body(server.tool_request_print({"printer": "a1", "url": url, "copies": 6}))["request_id"]
         req = body(server.tool_print_requests({"printer": "a1"}))["requests"][0]
         self.assertEqual((req["id"], req["copies"]), (rid, 6))
@@ -238,7 +238,7 @@ class FilamentNewPrint(unittest.TestCase):
         server.CFG["orca_wake_url"] = None
         with server.DB:
             server.DB.execute("INSERT INTO uploads VALUES (9,'cube.gcode.3mf','N1','0.4','PLA',60,1.0,NULL,NULL)")
-        url = "https://makerworld.com/en/models/1-cube"
+        url = "https://www.printables.com/model/1-cube"
         rid = body(server.tool_request_print({"printer": "a1", "url": url}))["request_id"]
         server.tool_print_requests({"printer": "a1", "id": rid, "status": "working"})
         with self.assertRaises(server.ToolError):  # ready needs an uploaded file
@@ -262,7 +262,7 @@ class FilamentNewPrint(unittest.TestCase):
         with server.DB:
             for fid in (21, 22, 23):
                 server.DB.execute("INSERT INTO uploads VALUES (?,'p.gcode.3mf','N1','0.4','PLA',60,1.0,NULL,NULL)", (fid,))
-        rid = body(server.tool_request_print({"printer": "a1", "url": "https://makerworld.com/en/models/2-box"}))["request_id"]
+        rid = body(server.tool_request_print({"printer": "a1", "url": "https://www.printables.com/model/2-box"}))["request_id"]
         with self.assertRaises(server.ToolError):
             server.tool_print_requests({"printer": "a1", "id": rid, "status": "ready", "file_ids": [21, 404]})
         server.tool_print_requests({"printer": "a1", "id": rid, "status": "ready", "file_ids": [21, 22, 23]})
@@ -291,9 +291,9 @@ class FilamentNewPrint(unittest.TestCase):
         self.assertEqual((sent[0].full_url, json.loads(sent[0].data), sent[0].get_header("Authorization")),
                          ("http://mini:9/wake", {"request_id": 5}, "Bearer " + "t" * 32))
 
-    def test_request_print_only_makerworld(self):
-        for bad in ("http://makerworld.com/x", "https://makerworld.com.evil.io/x", "https://evil.io/makerworld.com/x",
-                    "javascript:alert(1)", "https://makerworld.com/a b", 42):
+    def test_request_print_only_known_sites(self):
+        for bad in ("http://printables.com/x", "https://printables.com.evil.io/x", "https://evil.io/printables.com/x",
+                    "javascript:alert(1)", "https://printables.com/a b", 42):
             with self.assertRaises(server.ToolError):
                 server.tool_request_print({"printer": "a1", "url": bad})
 

@@ -13,6 +13,22 @@ class AppHtml(unittest.TestCase):
         # Naming the product that made a file or preset is fine (the user 2026-11-29); Bambu as Pygmy's branding is not.
         self.assertNotIn("Bambu", PAGE.replace("Bambu Studio", ""))
 
+    def test_link_fetches_by_itself(self):
+        self.assertNotIn("maker" + "world", PAGE.lower())
+        self.assertNotIn('id="mwsend"', PAGE)
+        self.assertIn("Link · Printables", PAGE)
+        self.assertIn("function pnFetch(", PAGE)
+        self.assertRegex(PAGE, r'\$\("pnurl"\)\.addEventListener\("keydown",[^\n]*\n?[^\n]*pnFetch')
+        self.assertIn("Paste a Printables link, or use Upload", PAGE)
+
+    def test_orca_cad_survives_a_fetch_and_fetch_is_single_flight(self):
+        self.assertIn('($("pnurl").value.trim() || PN.url)', PAGE)
+        self.assertIn("pnLink($(\"pnurl\").value) || PN.url", PAGE)
+        self.assertIn("if (pnFetching) return;", PAGE)
+        for fn in ("function pnNewModel()", "function pnReset()"):
+            body = PAGE[PAGE.index(fn):][:600]
+            self.assertIn('$("pnlinknote").hidden = true', body)
+
 
 if __name__ == "__main__":
     unittest.main()

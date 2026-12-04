@@ -355,22 +355,6 @@ class SlicerBase(unittest.TestCase):
         server.tool_cancel_request({"printer": "a1", "request_id": did})
         self.assertEqual(self.row(did, "status")[0], "cancelled")
 
-    def test_blocked_code_then_draft(self):
-        with mock.patch.object(server.makerworld, "fetch",
-                               side_effect=server.makerworld.LoginNeeded("MakerWorld login needed")):
-            reply = server.tool_request_print({"printer": "a1", "url": "https://makerworld.com/en/models/123-cube",
-                                               "draft": True})
-            rid = json.loads(reply[0]["text"])["request_id"]
-            self.assertTrue(server.slice_once())
-        self.assertEqual(self.row(rid, "status")[0], "blocked")
-        with mock.patch.object(server.makerworld, "login_code"):
-            server.tool_mw_login_code({"code": "123456"})
-        with mock.patch.object(server.makerworld, "fetch", return_value=("cube.3mf", model_3mf(), [])):
-            self.assertTrue(server.slice_once())
-            self.assertFalse(server.slice_once())
-        self.assertEqual(self.row(rid, "status")[0], "draft")
-        self.assertEqual(self.state.requests, [])
-
     def test_bundle_draft_picks_the_files(self):
         name, data = server.fetch.bundle([("a.stl", b"solid a"), ("b.stl", b"solid b")])
         with mock.patch.object(server.fetch, "fetch_model", return_value=(name, data, [])):
@@ -520,20 +504,6 @@ class SlicerBase(unittest.TestCase):
         fids = json.loads(self.row(rid, "plates")[0])
         self.assertEqual(len(fids), 1)
         self.assertEqual(self.row(rid, "note")[0], "Also on this page: other.3mf")
-
-    def test_makerworld_blocked_then_requeued(self):
-        with mock.patch.object(server.makerworld, "fetch",
-                               side_effect=server.makerworld.LoginNeeded("MakerWorld login needed")):
-            with mock.patch.object(server.makerworld, "login_start"):
-                reply = server.tool_request_print({"printer": "a1", "url": "https://makerworld.com/en/models/123-cube",
-                                                   "engine": "server", "slot": "external"})
-                rid = json.loads(reply[0]["text"])["request_id"]
-                self.assertTrue(server.slice_once())
-        self.assertEqual(self.row(rid, "status", "note"), ("blocked", "MakerWorld login needed"))
-        with mock.patch.object(server.makerworld, "login_code"):
-            reply2 = server.tool_mw_login_code({"code": "123456"})
-            self.assertEqual(json.loads(reply2[0]["text"])["requeued"], 1)
-        self.assertEqual(self.row(rid, "status")[0], "pending")
 
     def test_fetch_error_note_on_failed(self):
         with mock.patch.object(server.fetch, "fetch_model",

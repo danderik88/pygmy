@@ -217,6 +217,7 @@ class MoreTools(unittest.TestCase):
         self.assertIn("confirm_token", text)
 
     def test_load_filament_prepare_confirm(self):
+        self.link.feed({"print": {"hw_switch_state": 0, "ams": {"tray_now": "255"}}})  # the fixture printer holds a spool: Load needs an empty nozzle
         text = json.loads(server.tool_prepare_load_filament({"printer": "a1"})[0]["text"])
         self.assertIn("si scalda", text["summary"])
         confirm = server.tool_confirm_load_filament({"printer": "a1", "token": text["confirm_token"], "idempotency_key": self.key()})
@@ -227,6 +228,7 @@ class MoreTools(unittest.TestCase):
         self.assertNotIn("a1", server.AXES)
 
     def test_load_filament_not_in_motion_states(self):
+        self.link.feed({"print": {"hw_switch_state": 0, "ams": {"tray_now": "255"}}})  # the fixture printer holds a spool: Load needs an empty nozzle
         for s in ("RUNNING", "PAUSE", "PREPARE", "SLICING"):
             self.state(s)
             self.assertRaises(server.ToolError, server.tool_prepare_load_filament, {"printer": "a1"})
