@@ -170,6 +170,8 @@ and the user and password shown (hidden, copyable) in the app under Settings, Ho
 (A1, A1 mini, P1P, P1S, Klipper webcams) are converted to H.264 by go2rtc with a keyframe every 2 seconds, so a client
 joining a running stream gets a picture within a few seconds.
 
+**Coming soon:** a native Home Assistant integration. Pair it with a code from the app and every printer, camera included, shows up in Home Assistant with no MQTT broker and no manual camera setup. MQTT stays available for those who prefer it.
+
 </details>
 
 <details>
