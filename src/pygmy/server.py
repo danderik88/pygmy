@@ -39,6 +39,7 @@ import spaghetti  # noqa: E402
 import devices  # noqa: E402
 import ftps  # noqa: E402
 import go2rtc  # noqa: E402
+import ha_heater  # noqa: E402
 import ha_mqtt  # noqa: E402
 import notify  # noqa: E402
 import onboard  # noqa: E402
@@ -1188,6 +1189,63 @@ def tool_prepare_temperature(args):
 def tool_confirm_temperature(args):
     printer_id(args)
     return command_reply(execute(args["printer"], "temperature", None, args.get("idempotency_key"), token=args.get("token")))
+
+
+def heater_link(alias):
+    """The Home Assistant link of a chamber heater controller, when this printer has one."""
+    link = ha_heater.from_env(os.environ)
+    if link is None or not link.has(alias):
+        raise ToolError(f"No chamber heater configured for {alias} (PYGMY_HA_URL, PYGMY_HA_TOKEN, PYGMY_HA_HEATER)")
+    return link
+
+
+def heater_call(fn, *args):
+    try:
+        return fn(*args)
+    except ha_heater.HeaterError as err:
+        raise ToolError(str(err)) from None
+
+
+def tool_chamber_heater(args):
+    printer_id(args)
+    link = heater_link(args["printer"])
+    return as_text(heater_call(link.read, args["printer"]))
+
+
+def tool_set_chamber_heater(args):
+    """Setpoint, preset, or automatic mode off. Switching the automatic mode on goes through prepare/confirm."""
+    printer_id(args)
+    alias, link = args["printer"], heater_link(args["printer"])
+    if args.get("auto") is True:
+        raise ToolError("Turning the automatic mode on heats the chamber: use prepare_chamber_auto and ask the user first")
+    if all(args.get(k) is None for k in ("setpoint", "preset", "auto")):
+        raise ToolError("Give a setpoint, a preset or auto=false")
+    if args.get("setpoint") is not None:
+        heater_call(link.set_setpoint, alias, args["setpoint"])
+    if args.get("preset") is not None:
+        heater_call(link.set_preset, alias, args["preset"])
+    if args.get("auto") is False:
+        heater_call(link.set_auto, alias, False)
+    return as_text(heater_call(link.read, alias))
+
+
+def tool_prepare_chamber_auto(args):
+    printer_id(args)
+    alias = args["printer"]
+    state = heater_call(heater_link(alias).read, alias)
+    if not state["online"]:
+        raise ToolError(f"The chamber heater of {alias} is offline")
+    return issue_token(alias, "chamber_auto", {"on": True},
+                       f"Chamber heater of {alias}: automatic mode on, holds {state['setpoint']:g} C.")
+
+
+def tool_confirm_chamber_auto(args):
+    printer_id(args)
+    alias = args["printer"]
+    consume_token(args.get("token"), alias, "chamber_auto")
+    link = heater_link(alias)
+    heater_call(link.set_auto, alias, True)
+    return as_text(heater_call(link.read, alias))
 
 
 def metadata(archive, name):
@@ -3745,6 +3803,10 @@ TOOLS = {
     "ignore": (tool_ignore, "Ignores the warning the print is paused on (e.g. build plate not detected) and lets the print continue, like Resume.", schema(**KEY), True),
     "prepare_stop": (tool_prepare_stop, "Prepara lo stop, irreversibile." + CONFIRM_RULE, schema(), True),
     "confirm_stop": (tool_confirm_stop, "Esegue lo stop preparato, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
+    "chamber_heater": (tool_chamber_heater, "Chamber heater controller of a printer (via Home Assistant): temperature, humidity, heater and fan state, automatic mode, setpoint, preset.", schema(), True),
+    "set_chamber_heater": (tool_set_chamber_heater, "Changes the chamber heater setpoint or preset, or turns its automatic mode off. Never switches the relays.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio p1s"}, "setpoint": {"type": "number", "description": "Target chamber temperature in C, within the controller's range"}, "preset": {"type": "string", "description": "One of chamber_heater.presets"}, "auto": {"type": "boolean", "description": "false turns the automatic mode off; true needs prepare_chamber_auto"}}, "required": ["printer"], "additionalProperties": False}, True),
+    "prepare_chamber_auto": (tool_prepare_chamber_auto, "Prepares turning the chamber heater's automatic mode on: it heats the chamber." + CONFIRM_RULE, schema(), True),
+    "confirm_chamber_auto": (tool_confirm_chamber_auto, "Turns the chamber heater's automatic mode on, after the user's yes.", schema(**TOKEN), True),
     "set_temperature": (tool_set_temperature, "Imposta una temperatura entro la soglia del profilo.", schema(**TEMP, **KEY), True),
     "prepare_temperature": (tool_prepare_temperature, "Prepara una temperatura sopra soglia." + CONFIRM_RULE, schema(**TEMP), True),
     "confirm_temperature": (tool_confirm_temperature, "Applica la temperatura preparata, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),

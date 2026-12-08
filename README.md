@@ -165,6 +165,13 @@ named `<type>.pygmy_<printer>_<name>` (for example `sensor.pygmy_a1_progress`) a
 each AMS. They cover state, progress, temperatures, the file, errors, spools, lights, the pause, resume and stop
 buttons, and the last photo of a print.
 
+**Chamber heater.** If a printer has an ESPHome chamber controller in Home Assistant (heater and fan relays plus an
+SHT4x sensor), set `PYGMY_HA_URL`, `PYGMY_HA_TOKEN` (a long-lived token) and `PYGMY_HA_HEATER` (for example
+`p1s=controller_camera_p1s`) and the printer gets a **Chamber heater** tile: chamber temperature and humidity, relay
+state, setpoint, presets and the automatic mode. Pygmy never switches the relays itself; turning the automatic mode on
+asks for a confirmation. The MCP tools are `chamber_heater`, `set_chamber_heater`, `prepare_chamber_auto` and
+`confirm_chamber_auto`.
+
 **Cameras, over RTSP.** Add a Generic Camera per printer with the stream source `rtsp://<pygmy address>:8554/<printer>`
 and the user and password shown (hidden, copyable) in the app under Settings, Home Assistant. Printers that send JPEG
 (A1, A1 mini, P1P, P1S, Klipper webcams) are converted to H.264 by go2rtc with a keyframe every 2 seconds, so a client
