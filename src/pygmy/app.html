@@ -270,6 +270,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
       <svg class="ico" id="fanico" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="var(--muted)" stroke-opacity=".3" stroke-width="2"/>
         <g class="blades" fill="var(--accent)"><path d="M22 22c-2-7 0-13 5-13s3 8-5 13z"/><path d="M22 22c7-2 13 0 13 5s-8 3-13-5z"/><path d="M22 22c2 7 0 13-5 13s-3-8 5-13z"/><path d="M22 22c-7 2-13 0-13-5s8-3 13 5z"/></g>
         <circle cx="22" cy="22" r="3" fill="var(--panel)"/></svg></button>
+    <button class="tile" id="heatbtn" hidden><span class="t">Chamber heater</span><span class="val" id="heatv">–</span><span class="tgt" id="heatt"></span></button>
     <button class="tile" id="spoolbtn" onclick="document.querySelector('[data-t=tab-fil]').click()"><span class="t">Spool</span><span class="val" id="spoolv">–</span><span class="amsmini" id="amsmini" hidden></span>
       <svg class="ico" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" fill="none" stroke="var(--muted)" stroke-opacity=".3" stroke-width="5"/>
         <circle id="spoolring" cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 22 22)"/>
@@ -285,6 +286,17 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <h3>Fans</h3>
     <div id="fanrows"></div>
     <button class="btn" onclick="document.getElementById('fans').hidden = true">Done</button>
+  </div></div>
+  <div class="sheet" id="heater" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Chamber heater</h3>
+    <div class="row"><span>Chamber</span><b id="htemp">–</b></div>
+    <div class="row"><span>Humidity</span><b id="hhum">–</b></div>
+    <div class="row"><span>Heater / fan</span><b id="hrelay">–</b></div>
+    <div class="row"><span>Automatic mode</span><button class="sw" id="hauto"></button></div>
+    <div class="row"><span>Setpoint</span><input type="number" id="hset" step="1" style="width: 80px"><button class="btn" id="hsetgo">Set</button></div>
+    <div class="row" id="hpresets" style="flex-wrap: wrap; gap: 8px"></div>
+    <p class="note" id="hnote">The controller's own automatic mode switches the relays (fan first, then heater).</p>
+    <button class="btn" onclick="document.getElementById('heater').hidden = true">Done</button>
   </div></div>
   <div class="sheet" id="lights" hidden><div style="max-height: 92vh; overflow: auto">
     <h3>Lights</h3>
@@ -2783,6 +2795,40 @@ function paintFans() {
     r.onchange = () => (delete r.dataset.drag, fanWant[r.dataset.fan] = { v: Number(r.value), until: Date.now() + 20000 }, act(() => rpc("set_fan", { fan: r.dataset.fan, percent: Number(r.value), idempotency_key: key() }), `Fan ${r.value} %`));
   }
 }
+// Chamber heater (an ESPHome controller read through Home Assistant): the tile only exists when this printer has one.
+let heat = null, heatTimer = null;
+function paintHeater() {
+  const h = heat; if (!h) return;
+  $("heatbtn").hidden = false;
+  $("heatv").textContent = h.online ? `${h.temperature.toFixed(1)} °C` : "offline";
+  $("heatt").textContent = h.online ? (h.auto ? `auto · ${h.setpoint} °C` : "off") : "";
+  if ($("heater").hidden) return;
+  $("htemp").textContent = h.online ? `${h.temperature.toFixed(1)} °C` : "offline";
+  $("hhum").textContent = h.online && h.humidity != null ? `${h.humidity.toFixed(0)} %` : "–";
+  $("hrelay").textContent = h.online ? `${h.heater ? "on" : "off"} / ${h.fan ? "on" : "off"}` : "–";
+  $("hauto").classList.toggle("on", !!h.auto);
+  if (document.activeElement !== $("hset")) $("hset").value = h.setpoint ?? "";
+  const [lo, hi] = h.setpoint_range || []; if (lo != null) { $("hset").min = lo; $("hset").max = hi; }
+  $("hpresets").innerHTML = (h.presets || []).map(p => `<button class="btn ${p === h.preset ? "primary" : ""}" data-preset="${esc(p)}">${esc(p)} °C</button>`).join("");
+  for (const b of $("hpresets").querySelectorAll("[data-preset]")) b.onclick = () => heaterSet({ preset: b.dataset.preset }, `Preset ${b.dataset.preset} °C`);
+}
+async function pollHeater() {
+  if (typeof last === "undefined" || !last) return;
+  try { heat = await rpc("chamber_heater", {}, false); paintHeater(); }
+  catch (e) { if (/No chamber heater/.test(e.message)) clearInterval(heatTimer); else if (heat) { heat = { ...heat, online: false }; paintHeater(); } }
+}
+async function heaterSet(args, ok) {
+  try { heat = await rpc("set_chamber_heater", args); paintHeater(); if (ok) toast(ok); } catch (e) { toast(e.message, 12000); }
+}
+$("heatbtn").onclick = () => { $("heater").hidden = false; paintHeater(); };
+$("hsetgo").onclick = () => heaterSet({ setpoint: Number($("hset").value) }, `Setpoint ${$("hset").value} °C`);
+$("hauto").onclick = () => {
+  if (heat && heat.auto) return heaterSet({ auto: false }, "Automatic mode off");
+  // Turning it on heats the chamber: Pygmy's prepare gives the summary, the tap on Yes confirms.
+  act(async () => ask("Turn the chamber heater on?", { ...await rpc("prepare_chamber_auto", {}), text: `The controller heats the chamber to ${heat.setpoint} °C and holds it: it switches the fan first, then the heater.` }, "Yes, heat", false,
+    t => rpc("confirm_chamber_auto", { token: t }).then(r => { heat = r; paintHeater(); toast("Automatic mode on"); }).catch(e => toast(e.message, 12000))));
+};
+heatTimer = setInterval(pollHeater, 10000); setTimeout(pollHeater, 3000);
 function copyText(text) {
   const done = () => toast("Copied");
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done, () => toast(text));
