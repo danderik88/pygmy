@@ -82,4 +82,4 @@ class AlertCardRendered(unittest.TestCase):
         self.assertNotIn("<b>", html)
 
     def test_double_tap_is_ignored_while_busy(self):
-        self.assertRegex(PAGE, r'dataset.al === "answer"\) \{\s*if \(busy\) return;')
+        self.assertRegex(PAGE, r'function answerTap\(b, printer\) \{\s*if \(busy\) return;')
