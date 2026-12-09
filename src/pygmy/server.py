@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))  # Sibling modules, on the CT and in tests.
 from printer_link import PUSHALL, PrinterLink, as_int, build_command, check_fingerprint, supports_flow_cali, with_sequence  # noqa: E402
 from moonraker_link import MoonrakerLink, SPEED_PERCENT  # noqa: E402
+import announce  # noqa: E402
 import camera  # noqa: E402
 import spaghetti  # noqa: E402
 import devices  # noqa: E402
@@ -216,6 +217,25 @@ def spaghetti_watch_on(alias):
 def spaghetti_pause_on(alias):
     """Pause the print when the alarm turns to failure, per printer; on by default."""
     return _switch_on(alias, "pygmy_spaghetti_pause")
+
+
+def _ams_map_load():
+    """serial -> {alias, letter, model} the HA bridge last saw, kept across restarts."""
+    try:
+        row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='ha_ams_map'").fetchone()
+        return json.loads(row[0]) if row else {}
+    except (AttributeError, sqlite3.Error, ValueError):
+        return {}
+
+
+def _ams_map_save(known):
+    with DB:
+        DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', 'ha_ams_map', ?)", (json.dumps(known),))
+
+
+def ha_shared(alias):
+    """Home Assistant may see this printer; on unless the user switched it off in the printer's Options."""
+    return _switch_on(alias, "ha_share")
 
 
 FLOW_CALI_MODES = ("auto", "on", "off")
@@ -461,6 +481,23 @@ def attention(raw, printer=None):
 
 def tool_status(args):
     return as_text(status_dict(args))
+
+
+def pygmy_lists(alias):
+    """Queue, Ready to print and waiting requests for the status, from the local DB only (no printer round-trip, no pruning)."""
+    queue = [n for fid, n in DB.execute("SELECT q.file_id, u.name FROM queue q JOIN uploads u ON u.file_id=q.file_id "
+                                        "WHERE q.printer=? ORDER BY q.id", (alias,)) if library.exists(fid)]
+    ready = [n for fid, n in DB.execute("SELECT file_id, name FROM uploads ORDER BY file_id DESC") if library.exists(fid)]
+    pending = DB.execute("SELECT COUNT(*) FROM print_requests WHERE printer=? AND status='pending'", (alias,)).fetchone()[0]
+    return {"queue_files": queue, "ready_files": ready, "requests_pending": pending}
+
+
+def ha_status(alias):
+    """The status for Home Assistant: the app/MCP status plus the queue, Ready to print and request lists."""
+    result = status_dict({"printer": alias})
+    if DB is not None:
+        result.update(pygmy_lists(alias))
+    return result
 
 
 def status_dict(args):
@@ -1922,6 +1959,7 @@ def tool_printer_info(args):
     return as_text({
         "printer": alias,
         "available_printers": sorted(CFG["printers"]),
+        "ha_share": ha_shared(alias),
         "names": names,
         "models": models,
         "profile": profile_of(alias),
@@ -3904,6 +3942,41 @@ class Handler(BaseHTTPRequestHandler):
         key = devices.redeem(body.get("code") if isinstance(body, dict) else None)
         return self.reply(200, {"key": key}) if key else self.reply(400, {"errore": "code not valid"})
 
+    def pair_request(self):
+        """No bearer: Home Assistant asks to connect; the app allows or denies it."""
+        self.close_connection = True
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+            body = json.loads(self.rfile.read(length)) if 0 <= length <= 1024 else None
+        except (ValueError, RecursionError):
+            body = None
+        if not isinstance(body, dict):
+            return self.reply(400, {"error": 'body must be {"name": str}'})
+        name = body.get("name", "Home Assistant")
+        if not DB_PATH:
+            return self.reply(503, {"error": "Pygmy has no database: pairing needs control mode"})
+        mode = ha_mode()
+        if mode != "integration":
+            return self.reply(503, {"error": ha_refusal()})
+        ip = self.client_address[0]
+        try:
+            rid = devices.request(name, ip)
+        except ValueError as err:
+            return self.reply(429 if str(err).startswith("too many") else 400, {"error": str(err)})
+        if DB is not None:
+            name = name.strip()
+            text = f"{name} ({ip}) wants to connect to Pygmy. Open the app to allow it."
+            threading.Thread(target=notify.dispatch, args=(DB, f"{name} wants to connect", text, "/app"),
+                             daemon=True).start()
+        self.reply(200, {"request": rid})
+
+    def pair_poll(self, rid):
+        self.close_connection = True
+        state = devices.poll(rid)
+        if state is None:
+            return self.reply(404, {"error": "unknown request"})
+        self.reply(200, state)
+
     def machine(self):
         """Name of the machine owning the bearer token, or None."""
         header = self.headers.get("Authorization", "").encode()
@@ -3963,6 +4036,10 @@ class Handler(BaseHTTPRequestHandler):
             # Static page, no data in it: everything it shows needs the bearer token.
             self.close_connection = True
             return self.send_bytes("text/html; charset=utf-8", APP_PAGE.read_bytes())
+        if self.path.startswith("/pair/request/"):
+            return self.pair_poll(self.path.removeprefix("/pair/request/"))
+        if self.path.startswith("/ha/"):
+            return self.ha_get()
         if self.path.startswith("/camera/"):
             return self.camera_path(self.path.removeprefix("/camera/"))
         if self.path.startswith("/stream/"):
@@ -3981,6 +4058,57 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(photo[1])))
         self.end_headers()
         self.wfile.write(photo[1])
+
+    def ha_get(self):
+        """Polled by the Home Assistant integration (bearer): topic store, photos, events."""
+        if self.machine() is None:
+            self.close_connection = True
+            return self.reply(401, {"error": "missing or wrong key: pair this device again"})
+        refused = ha_refusal()
+        if refused:
+            return self.reply(503, {"error": refused})
+        if HA is None:
+            return self.reply(503, {"error": "Pygmy is still starting"})
+        url = urllib.parse.urlsplit(self.path)
+        try:
+            since = int(urllib.parse.parse_qs(url.query).get("since", [""])[0] or -1)
+        except ValueError:
+            return self.reply(400, {"error": "since must be a whole number"})
+        if url.path == "/ha/snapshot":
+            REQUEST.host = self.headers.get("Host", "")  # the RTSP address falls back to the one the client used
+            return self.reply(200, ha_snapshot(since))
+        if url.path == "/ha/events":
+            with HA._lock:
+                events = [{"seq": n, "alias": alias, "event_type": e.get("event_type"), "title": e.get("title"),
+                           "message": e.get("message")} for n, alias, e in HA.events if n > since]
+                seq = HA.seq
+            return self.reply(200, {"epoch": HA.epoch, "seq": seq, "events": events})
+        if url.path.startswith("/ha/photo/"):
+            alias = url.path.removeprefix("/ha/photo/")
+            if alias not in CFG["printers"]:
+                return self.reply(404, {"error": f"no printer {alias}"})
+            with HA._lock:
+                photo = HA.store.get(f"pygmy/{alias}/photo")
+            if not isinstance(photo, bytes):
+                return self.reply(404, {"error": "no photo yet"})
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(photo)))
+            self.end_headers()
+            return self.wfile.write(photo)
+        return self.reply(404, {"error": "unknown /ha endpoint"})
+
+    def ha_command(self, msg):
+        refused = ha_refusal()
+        if refused:
+            return self.reply(503, {"error": refused})
+        topic, payload = (msg.get("topic"), msg.get("payload")) if isinstance(msg, dict) else (None, None)
+        if not isinstance(topic, str) or not isinstance(payload, (str, int, float)):
+            return self.reply(400, {"error": "body must be {\"topic\": str, \"payload\": str}"})
+        if HA is None:
+            return self.reply(503, {"error": "Pygmy is still starting"})
+        why = HA.handle(topic, str(payload))
+        return self.reply(400, {"error": why}) if why else self.reply(200, {"ok": True})
 
     def stream(self, alias, rest):
         """Camera for Obico and Home Assistant: /stream/<printer>/<token> is MJPEG, .../<token>.jpg one frame.
@@ -4082,10 +4210,12 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path == "/pair":
             return self.pair()
+        if self.path == "/pair/request":
+            return self.pair_request()
         machine = self.machine()
         if machine is None:
             self.close_connection = True
-            return self.reply(401)
+            return self.reply(401, {"error": "missing or wrong key: pair this device again"} if self.path == "/ha/command" else None)
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -4101,6 +4231,8 @@ class Handler(BaseHTTPRequestHandler):
             name = (msg.get("params") or {}).get("name") if isinstance(msg.get("params"), dict) else None
             if name != "status":  # The phone page polls status every 2 s.
                 print(f"{machine} tools/call {name if name in TOOLS or name in APP_TOOLS else '?'}", file=sys.stderr, flush=True)
+        if self.path == "/ha/command":
+            return self.ha_command(msg)
         APP_CALL.on = self.headers.get("X-Pygmy-App") == "1"
         REQUEST.host = self.headers.get("Host", "")
         REQUEST.machine = machine
@@ -4108,8 +4240,69 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(202) if response is None else self.reply(200, response)
 
 
+HA_ENGLISH = (  # the shared tools still word some refusals in Italian (the app maps them); HA gets English
+    (r"^(\w+) su (\S+): ", r"\1 on \2: "),
+    (r"esito non osservato: usa recheck, nessun reinvio automatico", "outcome not observed: run recheck, nothing is resent"),
+    (r"Comando luce non partito", "Light command not sent"),
+    (r"Comando non partito: nessun reinvio automatico, riprova con una chiave nuova", "Command not sent: nothing is resent, try again"),
+    (r"Comando non partito", "Command not sent"),
+    (r"Collegamento diretto con (\S+) non disponibile", r"No direct link to \1"),
+    (r"(\S+) non connessa: movimento rifiutato", r"\1 is not connected"),
+    (r"(\S+) ancora disconnessa: blocco mantenuto", r"\1 is still disconnected"),
+    (r"(\S+) nello stato (\S+)", r"\1 is in state \2"),
+    (r"AMS (\S+) sta alimentando la stampa: rileggi a stampa finita", r"AMS \1 is feeding the print: read it again when the print ends"),
+    (r"idempotency_key mancante: stringa di 8-128 caratteri", "idempotency key missing"),
+    (r"idempotency_key gia' usata per un comando diverso", "idempotency key already used for another command"),
+    (r"Profilo di (\S+) mancante o non valido: comando rifiutato", r"The profile of \1 is missing or invalid: command refused"),
+    (r"Limite (\S+) senza valore o fonte nel profilo: comando rifiutato", r"Limit \1 has no value or source in the profile: command refused"),
+    (r"Token di conferma mancante", "Confirmation token missing"),
+    (r"Token di conferma non valido, scaduto o per un altro comando", "Confirmation token invalid, expired or for another command"),
+    (r"token mancante o scaduto: rifai prepare_\.\.\.", "Token missing or expired: prepare the command again"),
+    (r"Temperatura fuori limite: massimo (\S+) gradi per (\S+)", r"Temperature out of range: \2 maximum is \1 degrees"),
+    (r"heater deve essere nozzle o bed", "heater must be nozzle or bed"),
+    (r"target deve essere un intero in gradi Celsius", "target must be a whole number in degrees Celsius"),
+    (r"level deve essere un intero tra 1 e 4", "level must be a whole number from 1 to 4"),
+    (r"fan deve essere part, aux o chamber", "fan must be part, aux or chamber"),
+    (r"percent deve essere un intero tra 0 e 100", "percent must be a whole number from 0 to 100"),
+    (r"module deve essere un modulo xcam valido", "module must be a valid xcam module"),
+    (r"enabled deve essere true o false", "enabled must be true or false"),
+    (r"on deve essere true o false", "on must be true or false"),
+    (r"light deve essere una stringa", "light must be a string"),
+    (r"sensitivity deve essere low, medium o high", "sensitivity must be low, medium or high"),
+    (r"mode deve essere auto, on o off", "mode must be auto, on or off"),
+    (r"process deve essere il nome di un profilo di stampa", "process must be the name of a print profile"),
+    (r"option deve essere un'opzione di stampa valida", "option must be a valid print option"),
+    (r"slot deve essere da A1 a D4 o da HT1 a HT9", "slot must be A1 to D4 or HT1 to HT9"),
+    (r"\s*\u00b0C", " C"),
+)
+# Words that only Italian text has: a refusal still carrying one is not English yet.
+ITALIAN_WORDS = re.compile(r"\b(non|deve|essere|stato|stampa|stampante|comando|mancante|rifiutat\w*|disponibile|nello|senza|fuori|ancora|"
+                           r"gia|una|degli|della|chiave|riprova|usa|prima|solo|trovat\w*)\b", re.I)
+
+
+def ha_english(text, action=None):
+    """A refusal as Home Assistant sees it: English and ASCII. Text no table entry covers is logged and replaced
+    by a generic line that still names the action."""
+    out = text
+    for pattern, repl in HA_ENGLISH:
+        out = re.sub(pattern, repl, out)
+    if out.isascii() and not ITALIAN_WORDS.search(out):
+        return out
+    print(f"warning: ha: untranslated refusal for {action or 'command'}: {text}", file=sys.stderr, flush=True)
+    return f"{action or 'command'} refused by Pygmy"
+
+
 def ha_action(alias, action, value, key):
+    try:
+        return _ha_action(alias, action, value, key)
+    except ToolError as err:
+        raise ToolError(ha_english(str(err), action)) from None
+
+
+def _ha_action(alias, action, value, key):
     """The only commands Home Assistant may send (spec 8.6): never a print start."""
+    if not ha_shared(alias):
+        raise ToolError(f"{(HA._printer_name(alias) if HA else alias)} is not shared with Home Assistant (Pygmy, printer Options)")
     if action == "light":
         return set_light(CFG["printers"][alias], value)
     if action.startswith("light_"):
@@ -4151,14 +4344,159 @@ def ha_action(alias, action, value, key):
         if not link_of(alias).publish(with_sequence(payload)):
             raise ToolError("Comando non partito")
         return
-    raise ToolError(f"azione {action} non ammessa da Home Assistant")
+    raise ToolError(f"Home Assistant may not send the action '{action}'")
+
+
+HA_MODES = ("off", "integration", "mqtt")
+HA_MQTT_KEYS = ("ha_mode", "ha_mqtt_host", "ha_mqtt_port", "ha_mqtt_user", "ha_mqtt_password")
+_INSTANCE = []  # fallback when there is no database
+
+
+def _ha_rows():
+    """The Home Assistant settings (printer='*'). First run (or an older install): ha_mode is derived from the old
+    MQTT switch / PYGMY_HA_MQTT_* env, the old switch rows are dropped."""
+    env = os.environ
+    seed = {"ha_mode": "mqtt" if env.get("PYGMY_HA_MQTT_HOST") else "integration", "ha_mqtt_host": env.get("PYGMY_HA_MQTT_HOST", ""),
+            "ha_mqtt_port": env.get("PYGMY_HA_MQTT_PORT", "1883"), "ha_mqtt_user": env.get("PYGMY_HA_MQTT_USER", ""),
+            "ha_mqtt_password": env.get("PYGMY_HA_MQTT_PASSWORD", "")}
+    if DB is None:  # no database (control mode off): the env is the only source
+        return seed
+    rows = dict(DB.execute("SELECT key, value FROM settings WHERE printer='*' AND (key LIKE 'ha_mqtt_%' OR key='ha_mode')").fetchall())
+    if "ha_mode" not in rows:
+        if rows.get("ha_mqtt_on") == "1":
+            seed["ha_mode"] = "mqtt"
+        elif "ha_mqtt_on" in rows:
+            seed["ha_mode"] = "integration"
+        for key, value in {**seed, **rows}.items():
+            if key not in ("ha_mqtt_on", "ha_mqtt_announce"):
+                DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', ?, ?)", (key, value))
+        DB.execute("DELETE FROM settings WHERE printer='*' AND key IN ('ha_mqtt_on', 'ha_mqtt_announce')")
+        DB.commit()
+        rows = {**rows, "ha_mode": seed["ha_mode"]}
+    return {**seed, **{k: v for k, v in rows.items() if k in seed}}
+
+
+def ha_mode():
+    mode = _ha_rows()["ha_mode"]
+    return mode if mode in HA_MODES else "integration"
+
+
+def instance_id():
+    """16 hex chars naming this Pygmy install, kept in settings."""
+    if DB is None:
+        if not _INSTANCE:
+            _INSTANCE.append(secrets.token_hex(8))
+        return _INSTANCE[0]
+    row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='instance_id'").fetchone()
+    if row:
+        return row[0]
+    value = secrets.token_hex(8)
+    DB.execute("INSERT OR IGNORE INTO settings VALUES ('*', 'instance_id', ?)", (value,))
+    DB.commit()
+    return DB.execute("SELECT value FROM settings WHERE printer='*' AND key='instance_id'").fetchone()[0]
+
+
+def ha_refusal():
+    """Why /ha/* is closed in the current mode, or None."""
+    mode = ha_mode()
+    if mode == "mqtt":
+        return "Home Assistant is set to MQTT in Pygmy settings"
+    if mode == "off":
+        return "Home Assistant is off in Pygmy settings"
+    return None
+
+
+def _ha_port(text):
+    try:
+        port = int(text)
+    except (TypeError, ValueError):
+        return None
+    return port if 0 < port < 65536 else None
+
+
+def _ha_missing(cfg):
+    """Why the broker settings cannot be used, or None."""
+    if not cfg["ha_mqtt_host"]:
+        return "enter the broker host"
+    if _ha_port(cfg["ha_mqtt_port"]) is None:
+        return "the port must be a number between 1 and 65535"
+    if bool(cfg["ha_mqtt_user"]) != bool(cfg["ha_mqtt_password"]):  # both empty = an anonymous broker
+        return "set both the broker user and password, or neither"
+    return None
+
+
+def ha_mqtt_get():
+    cfg = _ha_rows()
+    return {"mode": ha_mode(), "host": cfg["ha_mqtt_host"], "port": _ha_port(cfg["ha_mqtt_port"]) or 1883,
+            "user": cfg["ha_mqtt_user"], "password_set": bool(cfg["ha_mqtt_password"])}
+
+
+ANNOUNCER = announce.Announcer()
+
+
+def _announce_for(mode):
+    """mDNS announce only while the mode is integration; a failure is logged, never raised."""
+    try:
+        if mode != "integration" or "port" not in CFG or not DB_PATH:  # no port = not serving (unit tests); no database = no pairing
+            ANNOUNCER.stop()
+            return
+        bind = urllib.parse.urlsplit(CFG.get("local_url", "")).hostname or "0.0.0.0"
+        why = ANNOUNCER.start(bind, CFG["port"], instance_id())
+    except Exception as err:
+        why = f"could not announce on the network: {err}"
+    if why:
+        print(f"ha: {why}", file=sys.stderr, flush=True)
+
+
+def on_ha_mode(mode, **connect):
+    """Make the transports match the mode (mDNS announcer and MQTT). Returns why MQTT is not connected, or None."""
+    _announce_for(mode)
+    if HA is None:
+        return "the Home Assistant bridge is not running" if mode == "mqtt" else None
+    if mode != "mqtt":
+        HA.disconnect_mqtt(clear=True)
+        return None
+    cfg = _ha_rows()
+    error = _ha_missing(cfg)
+    if error:
+        HA.disconnect_mqtt()  # never keep talking to the previous broker
+        return error
+    try:
+        return HA.connect_mqtt(cfg["ha_mqtt_host"], int(cfg["ha_mqtt_port"]), cfg["ha_mqtt_user"], cfg["ha_mqtt_password"], **connect)
+    except Exception as err:
+        return f"could not start MQTT: {err}"
+
+
+def ha_mqtt_set(args):
+    """Save the mode and broker fields and apply the mode live. Returns the settings plus "error" (why MQTT is not connected, or None).
+    The fields are always saved, even when the broker cannot be reached: the user sees what he typed and the reason."""
+    if "mode" in args and args["mode"] not in HA_MODES:
+        return {**ha_mqtt_get(), "error": "mode must be off, integration or mqtt"}
+    cfg = _ha_rows()
+    for key, name in (("ha_mqtt_host", "host"), ("ha_mqtt_user", "user")):
+        if name in args:
+            cfg[key] = str(args[name] or "").strip()
+    if "port" in args:
+        cfg["ha_mqtt_port"] = str(args["port"] or "1883").strip()
+    if args.get("clear_password") is True:
+        cfg["ha_mqtt_password"] = ""
+    elif args.get("password"):
+        cfg["ha_mqtt_password"] = str(args["password"])
+    if "mode" in args:
+        cfg["ha_mode"] = args["mode"]
+    elif cfg["ha_mode"] not in HA_MODES:
+        cfg["ha_mode"] = "integration"
+    if DB is not None:
+        for key in HA_MQTT_KEYS:
+            DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', ?, ?)", (key, cfg[key]))
+        DB.commit()
+    error = on_ha_mode(cfg["ha_mode"])
+    return {**ha_mqtt_get(), "error": error}
 
 
 def start_ha():
-    """Bridge to HA's broker when PYGMY_HA_MQTT_HOST is set."""
+    """Always build the HA bridge (topic store); MQTT only when the mode is mqtt with a usable broker."""
     env = os.environ
-    if not env.get("PYGMY_HA_MQTT_HOST"):
-        return
     from ha_mqtt import HaBridge
     names = parse_pairs(env["PYGMY_HA_NAMES"]) if env.get("PYGMY_HA_NAMES") else {}
     names = {**{alias: entry.get("name") for alias, entry in onboard.load_store(store_path()).items()}, **names}
@@ -4170,11 +4508,15 @@ def start_ha():
             return None
 
     global HA
-    HA = HaBridge(env["PYGMY_HA_MQTT_HOST"], int(env.get("PYGMY_HA_MQTT_PORT", "1883")), env["PYGMY_HA_MQTT_USER"],
-                  env["PYGMY_HA_MQTT_PASSWORD"], list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
-                  ha_action, names, env.get("PYGMY_HA_LANG", "en"), snapshot=snapshot, profile=profile_of,
-                  ams_drying=lambda alias: onboard.ams_drying(model_code(alias)))
+    cfg = _ha_rows()
+    HA = HaBridge(None, 1883, cfg["ha_mqtt_user"], cfg["ha_mqtt_password"], list(CFG["printers"]),
+                  ha_status, ha_action, names, env.get("PYGMY_HA_LANG", "en"),
+                  snapshot=snapshot, profile=profile_of, ams_drying=lambda alias: onboard.ams_drying(model_code(alias)),
+                  shared=ha_shared, ams_store=(_ams_map_load, _ams_map_save) if DB is not None else None)
     HA.start()
+    why = on_ha_mode(ha_mode(), wait=0)
+    if why:
+        print(f"ha: MQTT stays off: {why}", file=sys.stderr, flush=True)
 
 
 def tool_devices(name, args):
@@ -4191,6 +4533,29 @@ def tool_devices(name, args):
         elif name == "device_cancel":
             devices.cancel(args.get("name"))
         return as_text({**added, "devices": devices.listing(db, builtin, getattr(REQUEST, "machine", None))})
+    except ValueError as err:
+        raise ToolError(str(err))
+    finally:
+        db.close()
+
+
+def tool_pair_requests(args):
+    if not DB_PATH:
+        return as_text([])
+    db = sqlite3.connect(DB_PATH)
+    try:
+        return as_text(devices.pending(db=db))
+    finally:
+        db.close()
+
+
+def tool_pair_answer(args):
+    if not DB_PATH:
+        raise ToolError("devices need Pygmy in control mode")
+    db = sqlite3.connect(DB_PATH)
+    try:
+        return as_text(devices.answer(db, args.get("id"), args.get("allow") is True, list(CFG["tokens"]),
+                                         getattr(REQUEST, "machine", None)))
     except ValueError as err:
         raise ToolError(str(err))
     finally:
@@ -4542,6 +4907,19 @@ def tool_remove_printer(args):
     return as_text({"ok": True})
 
 
+def tool_set_ha_share(args):
+    """Share a printer with Home Assistant or keep it out (printer Options)."""
+    printer_id(args)
+    on = args.get("on")
+    if type(on) is not bool:
+        raise ToolError("on deve essere true o false")
+    with DB:
+        DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'ha_share', ?)", (args["printer"], "on" if on else "off"))
+    if HA is not None:
+        HA.apply_share(args["printer"])
+    return as_text({"printer": args["printer"], "ha_share": on})
+
+
 def tool_set_expert(args):
     """Expert mode is opt-in per device: refused while the model has not been tested by hand."""
     printer_id(args)
@@ -4562,6 +4940,44 @@ def tool_camera_urls(args):
         rtsp = (f"rtsp://{urllib.parse.quote(user, safe='')}:{urllib.parse.quote(password, safe='')}"
                 f"@{host}:8554/{alias}")
     return as_text({"rtsp": rtsp, "kind": onboard.camera_kind(model_code(alias))})
+
+
+def ha_snapshot(since):
+    """The HA topic store for the integration: everything (since < 0) or what changed after `since`."""
+    configs, states = {}, {}
+    with HA._lock:
+        seq = HA.seq
+        for topic, payload in HA.store.items():
+            changed = HA.changed.get(topic, 0)
+            if since >= 0 and changed <= since:
+                continue
+            if payload is None:
+                if since < 0:
+                    continue
+                value = None
+            elif isinstance(payload, bytes):
+                value = f"photo:{changed}"  # the JPEG is fetched from /ha/photo/<alias>
+            else:
+                value = payload
+            if topic.endswith("/config"):
+                try:
+                    configs[topic] = None if value is None else json.loads(value)
+                except ValueError:
+                    continue
+            else:
+                states[topic] = value
+    live = {}
+    for alias in CFG["printers"]:
+        if not ha_shared(alias):
+            continue
+        try:
+            rtsp = json.loads(tool_camera_urls({"printer": alias})[0]["text"])["rtsp"]
+        except Exception as err:  # one printer's camera must not sink the whole snapshot
+            print(f"ha: no live view for {alias}: {err}", file=sys.stderr, flush=True)
+            continue
+        if rtsp:
+            live[alias] = {"stream_source": rtsp, "name": HA.names.get(alias) or alias}
+    return {"epoch": HA.epoch, "seq": seq, "instance": instance_id(), "configs": configs, "states": states, "live": live}
 
 
 def tool_camera_webrtc(args):
@@ -4598,11 +5014,16 @@ APP_TOOLS = {
     "set_access_code": (tool_set_access_code, "", {}, True),
     "remove_printer": (tool_remove_printer, "", {}, True),
     "set_expert": (tool_set_expert, "", {}, True),
+    "set_ha_share": (tool_set_ha_share, "", {}, True),
     "camera_urls": (tool_camera_urls, "", {}, True),
     "camera_webrtc": (tool_camera_webrtc, "", {}, True),
     "ams_dry": (tool_ams_dry, "", {}, True),
     **{name: (lambda args, name=name: tool_notify(name, args), "", {}, True)
        for name in ("notify_get", "notify_set", "push_subscribe", "push_remove", "notify_test")},
+    "ha_mqtt_get": (lambda args: as_text(ha_mqtt_get()), "", {}, True),
+    "ha_mqtt_set": (lambda args: as_text(ha_mqtt_set(args)), "", {}, True),
+    "pair_requests": (tool_pair_requests, "", {"required": []}, True),
+    "pair_answer": (tool_pair_answer, "", {"required": []}, True),
     **{name: (lambda args, name=name: tool_devices(name, args), "", {}, True)
        for name in ("device_list", "device_add", "device_remove", "device_cancel")},
 }

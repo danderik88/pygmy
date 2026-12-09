@@ -1,5 +1,8 @@
 import http.client
 import json
+import re
+import shutil
+import subprocess
 import sqlite3
 import sys
 import tempfile
@@ -171,6 +174,71 @@ class AppPage(unittest.TestCase):
         page = (Path(server.__file__).parent / "app.html").read_text()
         for needle in ('fetch("/pair"', 'location.hash.startsWith("#p=")', 'rpc("device_add"', 'rpc("device_remove"', "devOptions()", 'OPT_BOXES.some(b => $(b).contains(document.activeElement))'):
             self.assertIn(needle, page)
+
+    def test_ha_choice_has_three_options(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        for m in ("off", "integration", "mqtt"):
+            self.assertIn(f'["{m}", ', page)
+        self.assertIn('data-ham="${m}"', page)
+
+    def test_no_old_switches(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        for needle in ("hamqtt-on", "hamqtt-announce", "h.announce", "h.on "):
+            self.assertNotIn(needle, page)
+
+    def test_allow_dialog_wired(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertIn('rpc("pair_answer"', page)
+        self.assertIn("wants to connect to Pygmy", page)
+
+    def test_allow_dialog_details_and_repeat(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertIn("It replaces the device “${r.replaces}”.", page)
+        self.assertIn('rpc("pair_requests", {})', page)
+        self.assertNotIn("st.pair_requests", page)
+        self.assertIn("now - t.closedAt >= 30000", page)
+        self.assertIn("t.done = true", page)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_ask_pairs_behaviour_in_node(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        m = re.search(r"\nconst pairState = .*?\nfunction askPairs\(reqs\) \{.*?\n\}\n", page, re.S)
+        self.assertTrue(m)
+        js = """
+const els = { confirm: { hidden: true }, ctitle: { textContent: "" } };
+const $ = id => els[id];
+let onYes = null, offNo = null, now = 0, failNext = false, calls = [], toasts = [];
+Date.now = () => now;
+function ask(title, r, yes, danger, then, no, onNo) { els.ctitle.textContent = title; els.confirm.hidden = false; onYes = then; offNo = onNo; }
+async function rpc(n, a) { calls.push(a.allow); if (failNext) throw new Error("boom"); }
+async function act(fn) { try { await fn(); } catch (e) { toasts.push(e.message); } }
+""" + m.group(0) + """
+const R = { id: "a", name: "HA", ip: "192.0.2.5", replaces: null };
+(async () => {
+  const shown = () => !els.confirm.hidden;
+  askPairs([R]); if (!shown()) throw "not shown";
+  els.confirm.hidden = true;                       // dismissed
+  now = 1000; askPairs([R]); if (shown()) throw "shown again at once";
+  now = 10000; askPairs([R]); if (shown()) throw "shown again too early";
+  now = 31000; askPairs([R]); if (!shown()) throw "not shown after 30 s";
+  failNext = true; await offNo();                  // Deny fails
+  if (toasts[0] !== "boom") throw "reason not shown";
+  els.confirm.hidden = true;
+  now = 40000; askPairs([R]); if (shown()) throw "failed answer asked too early";
+  now = 61000; askPairs([R]); if (!shown()) throw "failed answer not asked again";
+  askPairs([]); if (shown()) throw "sheet stayed after request vanished";
+  now = 200000; askPairs([R]); if (shown()) throw "vanished request came back";
+  failNext = false; const B = { ...R, id: "b" };
+  askPairs([B]); await offNo(); els.confirm.hidden = true;
+  now = 400000; askPairs([B]); if (shown()) throw "answered request came back";
+  console.log("ok");
+})().catch(e => { console.log("FAIL " + e); process.exit(1); });
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "pairs.js"
+            path.write_text(js)
+            run = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True)
+        self.assertEqual(run.stdout.strip(), "ok", run.stdout + run.stderr)
 
     def test_png_icons(self):
         here = Path(server.__file__).parent

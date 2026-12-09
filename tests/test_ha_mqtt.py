@@ -97,6 +97,18 @@ class HaBridgeTest(unittest.TestCase):
         run.assert_called_once()
         self.assertTrue(run.call_args[0][3].startswith("ha-"))
 
+    def test_dry_settings_are_stored_in_order_before_start(self):
+        run = mock.Mock()
+        b = self.bridge(run=run)
+        b.ams_location["s1"] = {"alias": "a1", "letter": "A", "model": "ams2pro"}
+        started = []
+        with mock.patch("threading.Thread", side_effect=lambda target, args, daemon: mock.Mock(
+                start=lambda: started.append((target, args)))):
+            for action, payload in (("dry_temp", b"65"), ("dry_hours", b"8"), ("dry_start", b"PRESS")):
+                b._on_message(None, None, mock.Mock(topic=f"pygmy/ams/s1/cmd/{action}", payload=payload))
+        self.assertEqual(len(started), 1)  # only the start leaves the MQTT thread
+        self.assertEqual(started[0][1], ("a1", "dry_start", {"letter": "A", "temp": 65, "hours": 8}))
+
     def test_new_commands_are_accepted_and_bad_ones_are_not(self):
         ok = {("pygmy/a1/cmd/speed", b"sport"): ("a1", "speed", 3),
               ("pygmy/a1/cmd/fan_part", b"50"): ("a1", "fan_part", 50),

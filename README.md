@@ -158,19 +158,31 @@ photo at `<state dir>/spaghetti/test-<printer alias>.jpg` during a print; Pygmy 
 <details>
 <summary><b>Home Assistant</b> (entities and cameras)</summary>
 
-**Entities, over MQTT.** Put your Mosquitto broker in `.env` (`PYGMY_HA_MQTT_HOST`, `PYGMY_HA_MQTT_PORT`,
-`PYGMY_HA_MQTT_USER`, `PYGMY_HA_MQTT_PASSWORD`; create a login for Pygmy in the Mosquitto add-on) and run
-`./install.sh` again. Home Assistant finds everything by itself (MQTT discovery under `homeassistant`). Entities are
-named `<type>.pygmy_<printer>_<name>` (for example `sensor.pygmy_a1_progress`) and `sensor.pygmy_ams_<serial>_*` for
-each AMS. They cover state, progress, temperatures, the file, errors, spools, lights, the pause, resume and stop
-buttons, and the last photo of a print.
+In Pygmy, **Settings**, **Home Assistant**, pick one mode: **Off**, **Integration** or **MQTT**. **Integration** is the
+default.
 
-**Cameras, over RTSP.** Add a Generic Camera per printer with the stream source `rtsp://<pygmy address>:8554/<printer>`
-and the user and password shown (hidden, copyable) in the app under Settings, Home Assistant. Printers that send JPEG
-(A1, A1 mini, P1P, P1S, Klipper webcams) are converted to H.264 by go2rtc with a keyframe every 2 seconds, so a client
-joining a running stream gets a picture within a few seconds.
+**Integration.** In Home Assistant, install the Pygmy integration: add `github.com/danderik88/pygmy-ha` as a custom
+repository in HACS, or copy `custom_components/pygmy` into the Home Assistant config folder, then restart. Home
+Assistant shows **Discovered: Pygmy** under **Settings**, **Devices & services**, because Pygmy announces itself on the
+local network. Click **Add**, then tap **Allow** in the Pygmy app. Every printer appears with its entities, its
+last-print photo and its live camera. No MQTT broker and no Generic Camera are needed.
 
-**Coming soon:** a native Home Assistant integration. Pair it with a code from the app and every printer, camera included, shows up in Home Assistant with no MQTT broker and no manual camera setup. MQTT stays available for those who prefer it.
+If **Discovered** does not appear (Home Assistant on another network or VLAN, or mDNS blocked), add the Pygmy
+integration by hand and paste the pairing link from the app (**Settings**, **Devices**).
+
+**MQTT.** Pygmy publishes every printer over MQTT discovery under `homeassistant`. Set the broker in the app
+(**Settings**, **Home Assistant**, **MQTT**); the `.env` values `PYGMY_HA_MQTT_HOST`, `PYGMY_HA_MQTT_PORT`, `PYGMY_HA_MQTT_USER` and `PYGMY_HA_MQTT_PASSWORD` only seed the first start.
+Entities are named `<type>.pygmy_<printer>_<name>` (for example `sensor.pygmy_a1_progress`) and
+`sensor.pygmy_ams_<serial>_*` for each AMS. They cover state, progress, temperatures, the file, errors, spools,
+lights, the pause, resume and stop buttons, and the last photo of a print.
+
+**Cameras, over RTSP (MQTT mode).** Add a Generic Camera per printer with the stream source
+`rtsp://<pygmy address>:8554/<printer>` and the user and password shown (hidden, copyable) in the app under
+**Settings**, **Home Assistant**. Printers that send JPEG (A1, A1 mini, P1P, P1S, Klipper webcams) are converted to
+H.264 by go2rtc with a keyframe every 2 seconds, so a client joining a running stream gets a picture within a few
+seconds.
+
+Switching from MQTT to Integration removes the MQTT entities from Home Assistant by itself.
 
 </details>
 
@@ -286,7 +298,8 @@ cd .. && rm -rf pygmy
 **Leftovers on other devices:**
 - Tailscale: remove the `pygmy` machine in the admin console. If you used remote access, also run `tailscale serve reset` first.
 - Phones: delete the Pygmy icon from the home screen. Notifications stop once the server is gone.
-- Home Assistant: remove the MQTT entities starting with `pygmy_` (the MQTT integration, Devices).
+- Home Assistant: with Integration, remove the Pygmy integration (Settings, Devices & services). With MQTT, remove the
+  MQTT entities starting with `pygmy_` (the MQTT integration, Devices).
 - Orca Cloud: your account is not touched, and the sign-in on this server disappears with it. Without removing Pygmy, use Settings, Orca Cloud, Sign out.
 
 </details>

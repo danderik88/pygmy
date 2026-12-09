@@ -185,7 +185,7 @@ class HaBridgeSerial(unittest.TestCase):
         buf = io.StringIO()
         with contextlib.redirect_stderr(buf):
             b._on_message(None, None, mock.Mock(topic="pygmy/ams/unknownserial000/cmd/read_2", payload=b"PRESS"))
-        self.assertIn("nessuna stampante", buf.getvalue())
+        self.assertIn("no printer holds this AMS unit", buf.getvalue())
         self.assertNotIn("unknownserial000", buf.getvalue())
 
 

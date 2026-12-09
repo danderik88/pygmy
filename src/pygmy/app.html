@@ -583,7 +583,7 @@ let PRINTER = "", PRINTERS = [], PUBLIC_URL = "";
 const STATE = { RUNNING: "printing", PAUSE: "paused", PREPARE: "preparing", FINISH: "finished", FAILED: "stopped", IDLE: "idle", SLICING: "preparing" };
 const SPEED = { 1: "Silent", 2: "Standard", 3: "Sport", 4: "Ludicrous" };
 const $ = id => document.getElementById(id);
-let token = null, last = {}, busy = false, onYes = null, info = null;
+let token = null, last = {}, busy = false, onYes = null, offNo = null, info = null;
 try { token = localStorage.getItem("pygmy_token"); PRINTER = localStorage.getItem("pygmy.printer") || PRINTER; } catch (e) {}
 // Setup link: /app#k=<key> stores the key once and removes it from the address bar.
 if (location.hash.startsWith("#k=")) {
@@ -916,9 +916,35 @@ matchMedia("(min-width: 900px)").addEventListener("change", e => {
   if (!e.matches && $("tab-ov").offsetParent) document.querySelector('.tabs [data-t="main"]').click();
 });
 
+// A Home Assistant (or other app) asking to connect, polled app-wide (no printer needed). Per request id:
+// answered ones never come back; one closed without an answer is asked again after 30 s if still pending.
+const pairState = {};  // id -> { done, open, closedAt }
+function askPairs(reqs) {
+  const now = Date.now(), live = new Set((reqs || []).map(q => q.id));
+  for (const [id, t] of Object.entries(pairState)) {
+    if (!t.open || t.done) continue;
+    if ($("confirm").hidden || $("ctitle").textContent !== t.title) { t.open = false; t.closedAt = now; }  // dismissed without an answer
+    else if (!live.has(id)) { $("confirm").hidden = true; onYes = null; offNo = null; t.open = false; t.done = true; }  // gone (expired or answered elsewhere): close our sheet
+  }
+  const r = (reqs || []).find(q => { const t = pairState[q.id]; return !t || (!t.done && !t.open && now - t.closedAt >= 30000); });
+  if (!r || !$("confirm").hidden) return;
+  const title = `${r.name} (${r.ip}) wants to connect to Pygmy`;
+  const t = pairState[r.id] = { done: false, open: true, closedAt: 0, title };
+  const answer = allow => { t.done = true; t.open = false; return act(async () => {
+    try { await rpc("pair_answer", { id: r.id, allow }); }
+    catch (e) { t.done = false; t.closedAt = Date.now(); throw e; }  // still pending on the server: ask again in 30 s; act shows the reason
+  }, allow ? "Allowed" : "Denied"); };
+  ask(title, { text: (r.replaces ? `It replaces the device “${r.replaces}”. ` : "") + "Allow it only if you just started this yourself." },
+    "Allow", false, () => answer(true), "Deny", () => answer(false));
+}
+async function pairPoll() {
+  if (token && !document.hidden) { try { askPairs(await rpc("pair_requests", {})); } catch (e) {} }
+  setTimeout(pairPoll, 2000);
+}
+pairPoll();
 async function poll() {
   if (token && !document.hidden) {
-    try { render(await rpc("status", {})); } catch (e) { $("online").textContent = "Pygmy not responding"; }
+    try { const st = await rpc("status", {}); render(st); } catch (e) { $("online").textContent = "Pygmy not responding"; }
   }
   setTimeout(poll, 2000);
 }
@@ -1094,16 +1120,17 @@ $("pause").onclick = () => last.state === "PAUSE"
   ? act(() => rpc("resume", { idempotency_key: key() }), "Resumed")
   : act(() => rpc("pause", { idempotency_key: key() }), "Paused");
 // Two-step commands: Pygmy's prepare gives a summary (and a plate photo), the tap on Yes is the confirmation.
-function ask(title, r, yes, danger, then) {
+function ask(title, r, yes, danger, then, no = "Cancel", onNo = null) {
   $("ctitle").textContent = title; $("csum").textContent = r.text || ""; // r.summary is Pygmy's Italian text for agents
   $("cphoto").hidden = !r.photo_url; if (r.photo_url) $("cphoto").src = new URL(r.photo_url).pathname;  // same server, whatever name the phone used
   pnPreview(null, $("cthumb"));  // a start-print dialog puts its own plate image back below
+  $("cno").textContent = no; offNo = onNo;
   $("cyes").textContent = yes; $("cyes").className = "btn " + (danger ? "stop" : "primary");
   onYes = () => then(r.confirm_token); $("confirm").hidden = false;
 }
 $("stop").onclick = () => act(async () => ask("Stop the print?", await rpc("prepare_stop", {}), "Yes, stop", true,
   t => act(() => rpc("confirm_stop", { token: t, idempotency_key: key() }), "Print stopped")));
-$("cno").onclick = () => { $("confirm").hidden = true; onYes = null; };
+$("cno").onclick = () => { $("confirm").hidden = true; onYes = null; const f = offNo; offNo = null; if (f) f(); };
 // A tap on the dark backdrop closes a sheet (and cancels a pending confirmation); the key sheet stays until saved.
 for (const sh of document.querySelectorAll(".sheet")) sh.addEventListener("click", e => {
   if (sh.dataset.swiped) return delete sh.dataset.swiped;
@@ -2792,12 +2819,40 @@ function copyText(text) {
   t.remove();
 }
 // Where Home Assistant picks this camera up: the RTSP stream.
-const HA_ENTITIES = `<span class="note">Entities (MQTT)</span><p class="note">Pygmy publishes every printer to Home Assistant over MQTT, named <code>sensor.pygmy_&lt;printer&gt;_state</code>, <code>…_progress</code> and so on. It needs your Mosquitto broker: put <code>PYGMY_HA_MQTT_HOST</code>, <code>PYGMY_HA_MQTT_PORT</code>, <code>PYGMY_HA_MQTT_USER</code> and <code>PYGMY_HA_MQTT_PASSWORD</code> in the .env next to docker-compose.yml, then run <code>docker compose up -d</code>. Home Assistant finds the entities by itself (MQTT discovery).</p>`;
+// Home Assistant over MQTT: the switch and the broker fields. The password is write-only (never sent back).
+let hamqtt = null, haLoadError = null, haLoading = false;
+function haEntities() {
+  if (!hamqtt) {
+    if (haLoadError) return `<p class="note">Could not load the Home Assistant settings: ${esc(haLoadError)}. Reopen Pygmy to try again.</p>`;
+    if (haLoading) return `<p class="note">loading…</p>`;
+    haLoading = true;  // one request until the page is reopened
+    rpc("ha_mqtt_get", {}).then(v => { hamqtt = v; paintOpts(); }).catch(e => { haLoadError = (e && e.message) || "no answer"; paintOpts(); });
+  }
+  if (!hamqtt) return `<p class="note">loading…</p>`;
+  const h = hamqtt, fld = (id, label, val, ph, extra = "") => `<div class="row"><span>${label}</span><input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="${id}" value="${esc(val)}" placeholder="${esc(ph)}" ${extra} style="flex:1;min-width:0"></div>`;
+  const modes = [["off", "Off"], ["integration", "Integration"], ["mqtt", "MQTT"]];
+  return `<span class="note">Home Assistant</span><p class="note">Pygmy shows every printer in Home Assistant, named <code>sensor.pygmy_&lt;printer&gt;_state</code>, <code>…_progress</code> and so on.</p>`
+    + `<div class="row">` + modes.map(([m, t]) => `<button class="btn ${h.mode === m ? "primary" : ""}" data-ham="${m}" style="flex:1">${t}</button>`).join("") + `</div>`
+    + (h.mode === "integration" ? `<p class="note">In Home Assistant, add Pygmy from Settings, Devices &amp; services: it finds Pygmy on your network. Then tap Allow here.</p>` : "")
+    + (h.mode === "mqtt" ? `<p class="note">Over MQTT it needs your Mosquitto broker; Home Assistant then finds the entities by itself (MQTT discovery).</p>`
+      + fld("ha-host", "Host", h.host, "192.0.2.10") + fld("ha-port", "Port", h.port, "1883", 'inputmode="numeric"')
+      + fld("ha-user", "User", h.user, "") + fld("ha-pass", "Password", "", h.password_set ? "unchanged" : "", 'type="password"')
+      + `<div class="row"><button class="btn" data-ha="save">Save</button>` + (h.password_set ? `<button class="btn" data-ha="clearpw">Clear login</button>` : "") + `</div>` : "");
+}
+function haSave(patch, done) {
+  const f = id => { const e = $(id); return e ? e.value.trim() : undefined; };
+  const body = patch.mode ? patch  // mode alone: half-typed broker fields untouched
+    : { mode: "mqtt", host: f("ha-host") ?? hamqtt.host, port: Number(f("ha-port") || hamqtt.port) || 1883, user: f("ha-user") ?? hamqtt.user, ...(f("ha-pass") ? { password: f("ha-pass") } : {}) };
+  act(async () => {
+    hamqtt = await rpc("ha_mqtt_set", body); paintOpts();
+    if (hamqtt.error) throw new Error(hamqtt.error);
+  }, done);
+}
 function camOptions() {
-  if (!camUrls) return HA_ENTITIES;
+  if (!camUrls) return haEntities();
   // The stream password is never shown, only copied.
   const line = (label, url) => `<div class="row"><span>${label}</span><code style="flex:1;word-break:break-all;font-size:12px">${esc(url.replace(/\/\/([^:@\/]+):[^@\/]+@/, "//$1:••••@"))}</code><button class="btn" data-copy="${esc(url)}">Copy</button></div>`;
-  return HA_ENTITIES + `<span class="note">Home Assistant camera</span>`
+  return haEntities() + `<span class="note">Home Assistant camera</span>`
     + (camUrls.rtsp ? line("RTSP stream", camUrls.rtsp) + `<p class="note">Add it in Home Assistant as a Generic Camera (stream source).</p>`
                     : `<p class="note">RTSP not set up on this server</p>`);
 }
@@ -2909,7 +2964,9 @@ function paintOpts() {
         ? `<div class="row"><span>Print profile</span><select data-proc><option value="">Built-in (OrcaSlicer)</option>`
           + info.choices.user_processes.map(n => `<option${n === info.choices.default_process ? " selected" : ""}>${esc(n)}</option>`).join("")
           + `</select></div><p class="note">The profile Standard printing uses on this printer. Your own Orca profiles, from Orca Cloud or uploaded.</p>` : ""))
-    + sec("ha", "Home Assistant", "", camOptions())
+    + sec("hashare", "Home Assistant", info && info.ha_share === false ? "not shared" : "shared",
+      `<div class="row"><span>Share with Home Assistant</span><button class="sw ${info && info.ha_share === false ? "" : "on"}" data-k="__ha_share" data-v="${!(info && info.ha_share === false)}"></button></div>`
+      + `<p class="note">Off: this printer, its AMS and its cameras leave Home Assistant, and Home Assistant cannot control it.</p>`)
     // jog-capable (Klipper) printers don't need Expert mode; hide the whole Advanced section there
     + (jogFree ? "" : sec("adv", "Advanced", expert ? "Expert mode on" : "",
       `<div class="row"><span>Expert mode</span>${info && info.tested === false ? `<span class="note">Not tested on this model yet</span>` : ""}`
@@ -2920,6 +2977,7 @@ function paintOpts() {
           + `<div class="row"><button class="btn primary" data-d="secure">Switch</button></div>`)
       : "")
     + sec("devs", "Devices", devs ? String(devs.filter(d => !d.builtin).length) : "", devOptions())
+    + sec("ha", "Home Assistant", "", camOptions())
     + sec("orca", "Orca Cloud", cloudStatus ? (cloudStatus.logged_in ? "signed in" : "not signed in") : "",
         `<div class="row"><span>OrcaSlicer filaments and print profiles</span><button class="btn" data-orca-sheet>Open</button></div>`)
     + sec("studio", "Bambu Studio presets", "",
@@ -2940,8 +2998,15 @@ function paintOpts() {
     act(() => rpc("set_print_option", { option: "pygmy_default_process", process, idempotency_key: key() }).then(async () => { info = holdSpool(await rpc("printer_info", {})); paintOpts(); }),
         process ? "Print profile saved" : "Print profile: built-in");
   };
+  for (const b of optAll("[data-ha]")) b.onclick = () => b.dataset.ha === "clearpw" ? haSave({ mode: "mqtt", user: "", clear_password: true }, "Login cleared") : haSave({}, "Home Assistant MQTT saved");
+  for (const b of optAll("[data-ham]")) b.onclick = () => b.dataset.ham !== hamqtt.mode && haSave({ mode: b.dataset.ham }, "Home Assistant: " + b.textContent);
   for (const b of optAll(".sw")) b.onclick = () => {
     if (b.dataset.k === "__expert") return toggleExpert();
+    if (b.dataset.k === "__ha_share") {
+      const on = b.dataset.v !== "true";
+      return act(async () => { await rpc("set_ha_share", { on }); info = holdSpool(await rpc("printer_info", {})); paintOpts(); },
+                 on ? "Shared with Home Assistant" : "Not shared with Home Assistant");
+    }
     if (b.dataset.k.startsWith("__n_")) return notifToggle(b);
     const want = b.dataset.v !== "true", k = "opt:" + b.dataset.k;
     hold(k, want); paintExtra(extra);
