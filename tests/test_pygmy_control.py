@@ -308,7 +308,7 @@ class ControlTest(unittest.TestCase):
         raw = server.dispatch({"id": 1, "method": "tools/call", "params": {"name": "pause", "arguments": {"printer": "a1", "idempotency_key": self.key()}}})
         self.assertEqual(raw["error"]["code"], -32602)
         listed = {t["name"] for t in server.dispatch({"id": 1, "method": "tools/list"})["result"]["tools"]}
-        self.assertEqual(listed, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log", "ready_files", "print_requests", "queue_list"})
+        self.assertEqual(listed, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log", "ready_files", "print_requests", "queue_list", "printer_files"})
         self.assertEqual(Fake.posts, [])
 
 

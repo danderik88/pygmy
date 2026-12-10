@@ -75,7 +75,7 @@ START_UPLOAD = {"name": "air_test.gcode.3mf", "weight_g": 10, "filament": "PLA",
 def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=None, db=None):
     captured = {}
 
-    def fake_issue_token(alias, action, params, summary, photo_url=None):
+    def fake_issue_token(alias, action, params, summary, photo_url=None, **_sheet):
         captured["summary"] = summary
         return []
 
@@ -84,6 +84,7 @@ def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=No
         "load_upload": START_UPLOAD, "upload_color": None, "blocked_reason": None, "check_compatible": None,
         "plate_mismatch": None, "snapshot_jpeg": b"jpg", "filament_note": "", "store_photo": "url",
         "image_content": {}, "load_profile": {}, "feed_for": (0, feed_note), "upload_filaments": filaments or [],
+        "spool_sheet": {}, "stored_feed": None,  # the sheet's spool rows are covered by test_spool_confirm
     }
     # each value is what the patched function returns (a bare dict would replace the function itself)
     patches = {k: v if v is mock.DEFAULT else mock.Mock(return_value=v) for k, v in patches.items()}
@@ -91,6 +92,7 @@ def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=No
     with mock.patch.multiple(server, **patches), \
             mock.patch.object(server, "read_status", return_value=status), \
             mock.patch.object(server, "DB", db), \
+            mock.patch.object(server.library, "read", side_effect=FileNotFoundError), \
             mock.patch.object(server, "issue_token", side_effect=fake_issue_token):
         server.tool_prepare_print_start({"printer": "alpha", "file_id": 7, **(args or {})})
     return captured["summary"]

@@ -195,6 +195,19 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 .alert .aacts { display: flex; gap: 8px; margin-top: 8px; }
 .alert p { margin: 0; }
 .job.idle .pct, .job.idle .bar, .job.idle .sub, .job.idle .acts { display: none; }
+.frows .frow { display: flex; gap: 8px; align-items: center; padding-left: 4px; border-bottom: 1px solid var(--line); }
+.frows .frow > button[data-name] { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: center; padding: 10px 4px 10px 0; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.frows .fthumb { padding: 0; border: 0; color: inherit; }
+.frows .fthumb[data-png] { cursor: zoom-in; }
+#bigthumb { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.9); display: grid; grid-template-rows: auto 1fr; padding: calc(12px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); }
+#bigthumb[hidden] { display: none; }
+#bigthumb .btn { justify-self: end; }
+#bigthumb img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.frows .fn { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.frows .fm { color: var(--muted); font-size: 13px; white-space: nowrap; }
+.frows .fthumb { flex: none; width: 44px; height: 44px; border-radius: 10px; background: var(--panel2) center / cover no-repeat; }
+#cspools { display: grid; gap: 8px; } #cspools .cspool { display: flex; align-items: center; gap: 8px; font-size: 15px; }
+#cspools select { flex: 1; min-width: 0; padding: 10px; font-size: 15px; } #cspools .bad select { border-color: var(--bad); color: var(--bad); } #cspools .fixed { flex: 1; color: var(--muted); }
 .jobnote { font-size: 15px; color: var(--muted); margin-top: 4px; }
 .low { color: #e53935; font-weight: 600; }
 /* Print now: one page, a summary row per part with a pencil that opens its controls. */
@@ -275,7 +288,15 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
         <circle id="spoolring" cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 22 22)"/>
         <circle cx="22" cy="22" r="6" fill="none" stroke="var(--muted)" stroke-width="2"/></svg></button>
     <button class="tile" id="optbtn"><span class="t">Options</span><span class="val" id="optv">–</span><span class="optdots" id="optdots"></span></button>
+    <button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>
   </div>
+  <div class="sheet" id="filesheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <div style="position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--panel); padding: 4px 0 10px">
+      <h3 id="filestitle">Files</h3><button class="btn" id="filesdone" style="flex: none">Done</button></div>
+    <div id="filesall" class="frows"></div>
+    <p class="note" id="filesallnote" hidden></p>
+  </div></div>
+  <div id="bigthumb" hidden><button class="btn" id="bigthumbdone">Done</button><img id="bigthumbimg" alt=""></div>
   <div class="sheet" id="speeds" hidden><div>
     <h3>Print speed</h3>
     <div class="opts" id="speedopts"></div>
@@ -471,6 +492,8 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <img id="cthumb" alt="Preview of the sliced plate" hidden>
   <img id="cphoto" alt="Plate photo" hidden>
   <p id="csum" style="white-space: pre-line"></p>
+  <div id="cspools" hidden></div>
+  <p class="note bad" id="cspoolnote" style="white-space: pre-line" hidden></p>
   <button class="btn stop" id="cyes">Yes, stop</button>
   <button class="btn" id="cno">Cancel</button>
 </div></div>
@@ -583,7 +606,7 @@ let PRINTER = "", PRINTERS = [], PUBLIC_URL = "";
 const STATE = { RUNNING: "printing", PAUSE: "paused", PREPARE: "preparing", FINISH: "finished", FAILED: "stopped", IDLE: "idle", SLICING: "preparing" };
 const SPEED = { 1: "Silent", 2: "Standard", 3: "Sport", 4: "Ludicrous" };
 const $ = id => document.getElementById(id);
-let token = null, last = {}, busy = false, onYes = null, offNo = null, info = null;
+let token = null, last = {}, busy = false, onYes = null, offNo = null, askAgain = null, info = null;
 try { token = localStorage.getItem("pygmy_token"); PRINTER = localStorage.getItem("pygmy.printer") || PRINTER; } catch (e) {}
 // Setup link: /app#k=<key> stores the key once and removes it from the address bar.
 if (location.hash.startsWith("#k=")) {
@@ -617,8 +640,6 @@ const EN = [
   [/esito non osservato/, "Sent. The printer has not confirmed yet: it is busy heating and acts as soon as that step ends"],
   [/3MF affettato/, "Could not prepare this file for printing"],
   [SPOOL_MSG, m => m.match(SPOOL_MSG)[1]],
-  [/Nessuno slot AMS per il filamento (\d+)/, m => `No AMS slot holds colour ${m.match(/filamento (\d+)/)[1]}: pick the spools in Print now`],
-  [/serve (\S+)[^:]*: caricati/, m => `No loaded spool matches ${m.match(/serve (\S+)/)[1]}: pick the spools in Print now`],
   [/Set this spool in Filament first/, "Set this spool in Filament first"],
   [/Enter a valid email/, "Enter a valid email"],
   [/Code must be 4 to 8 digits/, "Code must be 4 to 8 digits"],
@@ -768,6 +789,8 @@ function render(s) {
   // Not printing: one clear line instead of an empty bar and greyed buttons.
   document.querySelector(".job").classList.toggle("idle", !active);
   $("jobnote").hidden = active;
+  fileState.busyState = active ? s.state : null;  // the Files tile stays put; a tap while busy says why
+  filesTick(s);
   $("fname").textContent = active ? (s.subtask_name || "Printing") : !s.connected ? "Offline"
     : s.awaiting_plate_clear ? "Clear the plate" : "Ready to print";
   $("platefree").hidden = active || !s.connected || !s.awaiting_plate_clear;
@@ -1124,9 +1147,63 @@ function ask(title, r, yes, danger, then, no = "Cancel", onNo = null) {
   $("ctitle").textContent = title; $("csum").textContent = r.text || ""; // r.summary is Pygmy's Italian text for agents
   $("cphoto").hidden = !r.photo_url; if (r.photo_url) $("cphoto").src = new URL(r.photo_url).pathname;  // same server, whatever name the phone used
   pnPreview(null, $("cthumb"));  // a start-print dialog puts its own plate image back below
+  if (r.thumb) { $("cthumb").src = "data:image/png;base64," + r.thumb; $("cthumb").hidden = false; }
+  paintSpools(r);
   $("cno").textContent = no; offNo = onNo;
   $("cyes").textContent = yes; $("cyes").className = "btn " + (danger ? "stop" : "primary");
-  onYes = () => then(r.confirm_token); $("confirm").hidden = false;
+  const go = () => then(r.confirm_token, spoolChoice());
+  askAgain = () => { onYes = go; $("confirm").hidden = false; };  // same sheet, same choices: pick again
+  onYes = go; $("confirm").hidden = false;
+}
+// Spools of a print start: one row per colour of the plate, the chosen tray in a menu (fixed: nothing to choose).
+const trayText = t => [t.type, colourName(t.color), t.label].filter(Boolean).join(" · ");
+function paintSpools(r) {
+  const el = $("cspools"), feed = r.feed || [], trays = r.trays || [];
+  el.hidden = !feed.length;
+  el.innerHTML = !feed.length ? "" : "<b>Spools</b>" + feed.map(f => {
+    const want = `<i class="colsq" style="background:${MODELCOL(f.color)}"></i><span>${esc(f.type || "?")}</span> →`;
+    if (r.fixed) {
+      const t = trays.find(x => x.slot === f.slot);
+      return `<div class="cspool">${want}<span class="fixed">${esc(t ? trayText(t) : "External spool")}</span></div>`;
+    }
+    // Only a tray of the colour's material can print it; no such tray loaded blocks the start.
+    const preset = f.slot || "", known = trays.some(t => t.slot === preset);
+    const other = t => !!(f.type && t.type && t.type.toUpperCase() !== f.type.toUpperCase());
+    const head = !preset ? `<option value="" disabled selected>Load ${esc(f.type || "the filament")} in the AMS</option>`
+      : known ? "" : `<option value="${esc(preset)}" disabled selected>Choose a spool</option>`;
+    const opts = head + trays.map(t => {
+      const off = t.empty || other(t);
+      const text = t.empty ? `${t.label} · empty` : other(t) ? `${t.label} · ${t.type}` : trayText(t) + (t.slot === f.auto ? " (best match)" : "");
+      return `<option value="${esc(t.slot)}"${t.slot === preset ? " selected" : ""}${off ? " disabled" : ""}>${esc(text)}</option>`;
+    }).join("");
+    const need = `Colour ${f.index + 1} needs ${f.type || "its filament"}: load it in the AMS`;
+    return `<label class="cspool${preset && known ? "" : " bad"}">${want}<select data-preset="${esc(preset)}" data-need="${esc(need)}">${opts}</select></label>`;
+  }).join("");
+  for (const s of el.querySelectorAll("select")) s.onchange = checkSpools;
+  checkSpools();
+}
+// Start stays off until every colour has a spool of its material; the note under the block says what is missing.
+function checkSpools() {
+  const bad = [...$("cspools").querySelectorAll("select")].filter(s => {
+    const o = s.options[s.selectedIndex], no = !s.value || !o || o.disabled;
+    s.parentNode.classList.toggle("bad", no);
+    return no;
+  });
+  $("cspoolnote").textContent = bad.map(s => s.dataset.need).join("\n");
+  $("cspoolnote").hidden = !bad.length;
+  $("cyes").disabled = bad.length > 0;
+}
+// The spools to send: null when every menu still shows its preset (the server then uses its own choice).
+// A row with no preset counts as changed once picked (value differs from the empty preset).
+function spoolChoice() {
+  const sel = [...$("cspools").querySelectorAll("select")];
+  return sel.some(s => s.value !== s.dataset.preset) ? sel.map(s => s.value) : null;
+}
+// A refused spool choice keeps the token: the sheet comes back so another spool can be picked (the toast says why).
+async function confirmStart(args, slots) {
+  const again = askAgain;  // this sheet's, even if another question opens while the printer answers
+  try { return await rpc("confirm_print_start", slots ? { ...args, slots } : args); }
+  catch (e) { if (slots && /^Can't start on /.test(e.message) && again) again(); throw e; }
 }
 $("stop").onclick = () => act(async () => ask("Stop the print?", await rpc("prepare_stop", {}), "Yes, stop", true,
   t => act(() => rpc("confirm_stop", { token: t, idempotency_key: key() }), "Print stopped")));
@@ -1151,6 +1228,117 @@ for (const sh of document.querySelectorAll(".sheet")) {
 $("cyes").onclick = () => { $("confirm").hidden = true; const f = onYes; onYes = null; if (f) f(); };
 
 const esc = v => String(v ?? "").replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+function fileAgo(when, now) {
+  const d = Math.max(0, now - when);
+  return d < 60 ? "just now" : d < 3600 ? `${Math.floor(d / 60)} min ago` : d < 86400 ? `${Math.floor(d / 3600)} h ago` : `${Math.floor(d / 86400)} d ago`;
+}
+function fileRow(f, now) {
+  const mark = f.result === "ok" ? " · ✓" : f.result === "failed" ? " · ✗" : "";
+  const k = f.file_id != null ? "f:" + f.file_id : f.path ? "p:" + f.path : "";  // Pygmy's copy first: no download from the printer
+  // The picture is its own button (tap = see it large); the rest of the row asks to print it again.
+  return `<div class="frow"><button class="fthumb"${k ? ` data-k="${esc(k)}"` : ""} aria-label="Show ${esc(f.name)} larger"></button>`
+    + `<button data-name="${esc(f.name)}" title="${esc(f.name)}"><span class="fn">${esc(f.name)}</span><span class="fm">${fileAgo(f.when, now)}${mark}</span></button></div>`;
+}
+// Files on the printer page: one button opens a sheet; the list is fetched only while the sheet is open.
+var fileState = { printer: null, polls: 0, busy: false };
+const filesOpen = () => !$("filesheet").hidden;
+function filesTick(s) {
+  const f = fileState;
+  f.offline = !s.connected;  // offline: Pygmy's own history is still listed, with a note
+  if (f.printer !== PRINTER) {  // another printer: no stale rows to tap
+    clearTimeout(f.t); f.polls = 0; f.busy = false; f.printer = PRINTER;
+    $("filesall").innerHTML = ""; $("filesallnote").hidden = true; $("filesheet").hidden = true;
+  }
+  if (["RUNNING", "PAUSE", "PREPARE"].includes(s.state)) { clearTimeout(f.t); f.polls = 0; $("filesheet").hidden = true; }
+}
+function paintFileRows(el, r) {
+  const now = Date.now() / 1000;
+  el.innerHTML = (r.files || []).map(x => fileRow(x, now)).join("");
+  for (const b of el.querySelectorAll("button[data-name]")) b.onclick = () => confirmReprint(b.dataset.name);
+  for (const t of el.querySelectorAll(".fthumb")) t.onclick = e => { e.stopPropagation(); showBigThumb(t); };
+  paintThumbs(el, PRINTER); loadFileThumbs();
+}
+// A loaded picture opens large; an empty square does nothing. Any tap closes it.
+function showBigThumb(t) {
+  if (!t.dataset.png) return;
+  $("bigthumbimg").src = "data:image/png;base64," + t.dataset.png;
+  $("bigthumbimg").alt = t.getAttribute("aria-label").replace(/^Show (.*) larger$/, "$1");
+  $("bigthumb").hidden = false;
+}
+$("bigthumb").onclick = () => { $("bigthumb").hidden = true; $("bigthumbimg").removeAttribute("src"); };
+// Plate pictures of the rows: one request at a time, only while the sheet is open; kept in memory for the session.
+const fileThumbs = new Map();  // printer + row key → base64 PNG (only found pictures: a miss is asked again next time)
+let thumbsRunning = false, thumbsTried = new Set();
+function paintThumbs(el, printer) {
+  for (const s of el.querySelectorAll(".fthumb[data-k]")) {
+    const png = fileThumbs.get(printer + "\0" + s.dataset.k);
+    if (png) { s.style.backgroundImage = `url(data:image/png;base64,${png})`; s.dataset.png = png; }
+  }
+}
+async function loadFileThumbs() {
+  if (thumbsRunning) return;
+  thumbsRunning = true;
+  try {
+    while (filesOpen()) {  // closing the sheet stops the loop before the next request
+      const printer = PRINTER;
+      const s = [...$("filesall").querySelectorAll(".fthumb[data-k]")].find(x => !fileThumbs.has(printer + "\0" + x.dataset.k) && !thumbsTried.has(printer + "\0" + x.dataset.k));
+      if (!s) break;
+      const k = s.dataset.k, id = printer + "\0" + k;
+      thumbsTried.add(id);
+      try {
+        const r = await rpc("printer_file_thumb", k.startsWith("f:") ? { printer, file_id: Number(k.slice(2)) } : { printer, path: k.slice(2) });
+        if (r && r.png) fileThumbs.set(id, r.png);
+      } catch (e) {}  // no picture: the empty square stays
+      if (printer === PRINTER) paintThumbs($("filesall"), printer);
+    }
+  } finally { thumbsRunning = false; }
+}
+async function loadPrinterFiles() {
+  const f = fileState; if (!token || f.busy || !filesOpen()) return;
+  const printer = PRINTER;
+  f.printer = printer; f.busy = true;
+  try {
+    const r = await rpc("printer_files", { printer, limit: 20 });
+    if (printer !== PRINTER || !filesOpen()) return;
+    paintFileRows($("filesall"), r);
+    const note = f.offline ? "Can't read the files: the printer is not answering" : r.note;
+    $("filesallnote").textContent = note || ""; $("filesallnote").hidden = !note;
+    // The printer's own list arrives in the background: ask again a few times while it is still being read.
+    const reading = !f.offline && (r.reading === true || !!(r.note && r.note.startsWith("Reading the files on")));
+    if (reading && f.polls < 3) { f.polls++; clearTimeout(f.t); f.t = setTimeout(() => { f.busy = false; if (printer === PRINTER && filesOpen()) loadPrinterFiles(); }, 5000); }
+    else if (!reading) f.polls = 0;
+  } catch (e) { if (printer !== PRINTER || !filesOpen()) return; $("filesallnote").textContent = e.message; $("filesallnote").hidden = false; }
+  finally { f.busy = false; }
+}
+$("pfilesbtn").onclick = () => {
+  const f = fileState, pn = $("pname").textContent;
+  if (f.busyState) return toast(f.busyState === "PAUSE" ? `${pn} is paused: stop the print to reprint a file` : `${pn} is printing: wait for it to finish`);
+  clearTimeout(f.t); f.polls = 0; f.busy = false;
+  $("filestitle").textContent = "Files on " + $("pname").textContent;
+  $("filesall").innerHTML = ""; $("filesallnote").hidden = true; thumbsTried = new Set();
+  $("filesheet").hidden = false;
+  loadPrinterFiles();
+};
+$("filesdone").onclick = () => { $("filesheet").hidden = true; clearTimeout(fileState.t); };
+// Tap a file: a plain question first (no request), the plate is prepared only after Print.
+function confirmReprint(name) {
+  const alias = PRINTER, pn = $("pname").textContent;
+  ask(`Print ${name} on ${pn}?`, {}, "Print", false, () => { $("filesheet").hidden = true; clearTimeout(fileState.t); reprint(name, alias); });
+}
+// A file from the list goes through the same confirmation sheet as Print now.
+async function reprint(name, alias = PRINTER) {
+  try {
+    const prep = await rpc("prepare_reprint", { printer: alias, name });
+    ask("Start this print?", prep, "Start print", false, (t, slots) => act(async () => {
+      toast("Sending the file to the printer… waiting for it to start (up to 3 minutes)", 240000);
+      await confirmStart({ token: t, idempotency_key: key(), printer: alias }, slots);
+    }, "Print started"));
+  } catch (e) {
+    // The plate on the printer is unknown or different: ask which one is mounted, then try again (as Print now does)
+    if (/needs the .* plate|plate is set/i.test(e.message)) return askPlate({ note: e.message }, () => reprint(name, alias), alias);
+    toast(e.message, 12000);
+  }
+}
 const opts = (id, items, cur, label = x => x) => $(id).innerHTML = items.map(x =>
   `<button class="opt${String(x) === String(cur) ? " on" : ""}" data-v="${esc(x)}">${esc(label(x))}</button>`).join("");
 const COLORS = [["FFFFFFFF", "White"], ["000000FF", "Black"], ["8E9089FF", "Grey"], ["C12E1FFF", "Red"], ["FF6A13FF", "Orange"],
@@ -2229,13 +2417,13 @@ async function pnStartPrint(fileId, reqId, printer, rest = []) {
   const alias = printer || PN.printer || PRINTER;
   try {
     const prep = await rpc("prepare_print_start", { file_id: fileId, printer: alias });
-    ask("Start this print?", prep, "Start print", false, t => act(async () => {
+    ask("Start this print?", prep, "Start print", false, (t, slots) => act(async () => {
       // Sending takes a few seconds (upload, light, checks): say so, or the screen looks stuck (the user)
       pnProgress("Sending the file to the printer…"); $("pnprint").disabled = $("pnqueue").disabled = true;
       // Also on the Files page, where the line above is not shown: stay on screen until the printer answers (up to ~3 min)
       toast("Sending the file to the printer… waiting for it to start (up to 3 minutes)", 240000);
       try {
-        await rpc("confirm_print_start", { token: t, idempotency_key: key(), printer: alias });
+        await confirmStart({ token: t, idempotency_key: key(), printer: alias }, slots);
         pnRememberPrinter(alias);
       } finally {
         $("pnsliceprog").hidden = true; $("pnprint").disabled = $("pnqueue").disabled = false;
@@ -2248,7 +2436,7 @@ async function pnStartPrint(fileId, reqId, printer, rest = []) {
       if (alias !== PRINTER) selectPrinter(alias);
       document.querySelector('.tabs [data-t="main"]').click();
     }, "Print started"));
-    pnPreview(fileId, $("cthumb"));  // the sliced plate next to the camera photo
+    if (!prep.thumb) pnPreview(fileId, $("cthumb"));  // the sliced plate next to the camera photo
   } catch (e) {
     // The plate on the printer is unknown or different: ask which one is mounted, then start again (a toast alone vanished and left Print doing nothing)
     if (/needs the .* plate|plate is set/i.test(e.message)) return askPlate({ note: e.message }, () => pnStartPrint(fileId, reqId, printer, rest), alias);

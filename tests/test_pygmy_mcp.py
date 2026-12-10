@@ -101,7 +101,7 @@ class McpTest(unittest.TestCase):
     def test_only_read_tools_are_listed(self):
         _, data = self.post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
         names = {tool["name"] for tool in json.loads(data)["result"]["tools"]}
-        self.assertEqual(names, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log", "ready_files", "print_requests", "queue_list"})
+        self.assertEqual(names, {"status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log", "ready_files", "print_requests", "queue_list", "printer_files"})
 
     def test_status_is_allowlisted(self):
         data, result = self.call("status")

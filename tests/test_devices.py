@@ -240,6 +240,258 @@ const R = { id: "a", name: "HA", ip: "192.0.2.5", replaces: null };
             run = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True)
         self.assertEqual(run.stdout.strip(), "ok", run.stdout + run.stderr)
 
+    def test_files_popup_wired(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        for needle in ('id="pfilesbtn"', 'rpc("printer_files"', 'rpc("prepare_reprint"', "Reading the files on", "limit: 20"):
+            self.assertIn(needle, page)
+        for gone in ('id="pfilelist"', 'id="pfilemore"', "More…", "<h2>Files</h2>", "limit: 5", "limit: 0"):
+            self.assertNotIn(gone, page)
+        self.assertIn('<button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>', page)
+        self.assertNotIn('id="pfiles"', page)
+        self.assertIn("fileState.busyState = active ? s.state : null", page)
+        click = re.search(r'\$\("pfilesbtn"\)\.onclick = .*?\n\};\n', page, re.S).group(0)
+        self.assertIn("is paused: stop the print to reprint a file", click)
+        self.assertIn("is printing: wait for it to finish", click)
+        self.assertLess(click.index("if (f.busyState) return toast("), click.index('$("filesheet").hidden = false'))
+        self.assertEqual(len(re.findall(r"function loadFiles\(", page)), 1)  # the library's loader must not be shadowed
+        self.assertIn("r.reading === true", page)
+        self.assertIn("Can't read the files: the printer is not answering", page)
+
+    def test_files_sheet_opens_on_tap_and_fetches_only_then(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertIn('id="filesheet"', page)
+        self.assertIn('id="filestitle"', page)
+        self.assertIn('id="filesdone"', page.split('id="filesheet"')[1].split('id="filesall"')[0])  # Done sits above the list
+        self.assertIn('"Files on " + $("pname").textContent', page)
+        tick = re.search(r"function filesTick\(.*?\n\}\n", page, re.S).group(0)
+        self.assertNotIn("loadPrinterFiles", tick)  # no background fetch from the 2 s poll
+        self.assertNotIn("rpc(", tick)
+        click = re.search(r'\$\("pfilesbtn"\)\.onclick = .*?\n\};\n', page, re.S).group(0)
+        self.assertIn('$("filesheet").hidden = false', click)
+        self.assertIn("loadPrinterFiles()", click)
+        load = re.search(r"async function loadPrinterFiles\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn("!filesOpen()", load)  # guard: closed sheet, no fetch
+        self.assertIn("printer !== PRINTER", load)  # stale-printer guard
+        self.assertIn("if (printer === PRINTER && filesOpen()) loadPrinterFiles()", load)  # re-poll only while open
+        self.assertIn('$("filesheet").hidden = true', tick)  # another printer or a started print closes it
+
+    def test_files_row_asks_before_preparing_the_plate(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        conf = re.search(r"function confirmReprint\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn("ask(`Print ${name} on ${pn}?`", conf)
+        self.assertIn('"Print"', conf)
+        self.assertNotIn("rpc(", conf)  # no server request before the answer
+        self.assertLess(conf.index("ask("), conf.index("reprint(name, alias)"))
+        self.assertIn('$("filesheet").hidden = true', conf)  # sheet closes once accepted
+        rep = re.search(r"async function reprint\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn('rpc("prepare_reprint"', rep)
+        self.assertLess(rep.index("prepare_reprint"), rep.index('ask("Start this print?"'))
+        self.assertLess(rep.index('ask("Start this print?"'), rep.index("confirmStart("))
+        self.assertIn("askPlate({ note: e.message }, () => reprint(name, alias), alias)", rep)
+        self.assertIn("toast(e.message, 12000)", rep)
+        self.assertIn("b.onclick = () => confirmReprint(b.dataset.name)", page)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_files_row_format_and_node_check(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        m = re.search(r"\nconst esc = .*?\n", page)
+        r = re.search(r"\nfunction fileAgo\(.*?\n\}\nfunction fileRow\(.*?\n\}\n", page, re.S)
+        self.assertTrue(m and r)
+        js = m.group(0) + r.group(0) + """
+const N = 1000000;
+const eq = (a, b) => { if (a !== b) throw new Error(a + " != " + b); };
+eq(fileAgo(N - 10, N), "just now"); eq(fileAgo(N - 600, N), "10 min ago");
+eq(fileAgo(N - 3 * 3600, N), "3 h ago"); eq(fileAgo(N - 2 * 86400, N), "2 d ago");
+const row = fileRow({ name: "Box <v2>.gcode.3mf", when: N - 3 * 3600, result: "ok" }, N);
+if (!row.includes("3 h ago") || !row.includes("✓")) throw new Error(row);
+if (!row.includes('title="Box &#60;v2&#62;.gcode.3mf"') || row.includes("<v2>")) throw new Error(row);
+if (!fileRow({ name: "a", when: N, result: "failed" }, N).includes("✗")) throw new Error("fail");
+const u = fileRow({ name: "a", when: N, result: null }, N);
+if (u.includes("✓") || u.includes("✗")) throw new Error(u);
+console.log("ok");
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "files.js"
+            path.write_text(js)
+            run = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True)
+            self.assertEqual(run.stdout.strip(), "ok", run.stdout + run.stderr)
+            for i, sc in enumerate(re.findall(r"<script>(.*?)</script>", page, re.S)):
+                sp = Path(tmp) / f"s{i}.js"
+                sp.write_text(sc)
+                chk = subprocess.run([shutil.which("node"), "--check", str(sp)], capture_output=True, text=True)
+                self.assertEqual(chk.returncode, 0, chk.stderr)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_files_thumb_tap_opens_it_large_not_the_reprint(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertIn('<div id="bigthumb" hidden><button class="btn" id="bigthumbdone">Done</button><img id="bigthumbimg" alt=""></div>', page)
+        rows = re.search(r"function paintFileRows\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn('querySelectorAll("button[data-name]")', rows)  # the picture is not a reprint button
+        self.assertIn("e.stopPropagation(); showBigThumb(t)", rows)
+        parts = [re.search(p, page, re.S).group(0) for p in (r"\nconst esc = .*?\n", r"\nfunction fileAgo\(.*?\n\}\nfunction fileRow\(.*?\n\}\n",
+                                                               r"\nfunction showBigThumb\(t\) \{.*?\n\}\n\$\(\"bigthumb\"\)\.onclick = .*?\n")]
+        js = """
+const els = { bigthumb: { hidden: true }, bigthumbimg: { removeAttribute(a) { delete this[a]; } } };
+const $ = id => els[id];
+""" + "".join(parts) + """
+const row = fileRow({ name: "Box è #2.gcode.3mf", path: "cache/Box è #2.gcode.3mf", when: 0, result: null }, 0);
+if (!row.startsWith('<div class="frow"><button class="fthumb" data-k=') || !row.includes('aria-label="Show Box è #2.gcode.3mf larger"')) throw new Error(row);
+if (row.split("<button data-name=")[1].includes("fthumb")) throw new Error("thumb inside the reprint button: " + row);
+const t = { dataset: {}, getAttribute: () => "Show Box.gcode.3mf larger" };
+showBigThumb(t);
+if (!els.bigthumb.hidden) throw new Error("empty square opened the viewer");
+t.dataset.png = "QUJD"; showBigThumb(t);
+if (els.bigthumb.hidden || els.bigthumbimg.src !== "data:image/png;base64,QUJD" || els.bigthumbimg.alt !== "Box.gcode.3mf") throw new Error("not opened");
+els.bigthumb.onclick();
+if (!els.bigthumb.hidden || els.bigthumbimg.src) throw new Error("not closed");
+console.log("ok");
+"""
+        self._node(js)
+
+    def _node(self, js):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.js"
+            path.write_text(js)
+            run = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True)
+        self.assertEqual(run.stdout.strip(), "ok", run.stdout + run.stderr)
+
+    def test_files_thumbs_wired(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertIn('rpc("printer_file_thumb"', page)
+        rows = re.search(r"function paintFileRows\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn("loadFileThumbs()", rows)
+        load = re.search(r"async function loadFileThumbs\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn("while (filesOpen())", load)  # stops once the sheet is closed
+        self.assertIn('class="fthumb"', page)
+        self.assertIn(".frows .fthumb { flex: none; width: 44px; height: 44px;", page)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_files_thumbs_one_at_a_time_and_stop_on_close(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        m = re.search(r"\nconst fileThumbs = .*?\nasync function loadFileThumbs\(\) \{.*?\n\}\n", page, re.S)
+        self.assertTrue(m)
+        js = """
+const mk = k => ({ dataset: { k }, style: {} });
+const rows = [mk("f:7"), mk("p:/cache/a.gcode.3mf"), mk("p:/cache/b.gcode.3mf")];
+const els = { filesheet: { hidden: false }, filesall: { querySelectorAll: () => rows } };
+const $ = id => els[id];
+const filesOpen = () => !els.filesheet.hidden;
+let PRINTER = "A1", calls = [], inFlight = 0, maxFlight = 0;
+async function rpc(n, a) {
+  calls.push([n, a]); inFlight++; maxFlight = Math.max(maxFlight, inFlight);
+  await new Promise(r => setTimeout(r, 5)); inFlight--;
+  if (calls.length === 2) els.filesheet.hidden = true;  // closed while the second picture loads
+  return { png: calls.length === 1 ? "QUJD" : null, note: calls.length === 1 ? null : "no picture" };
+}
+""" + m.group(0) + """
+(async () => {
+  const a = loadFileThumbs(); loadFileThumbs(); await a;
+  if (maxFlight !== 1) throw "parallel requests";
+  if (calls.length !== 2) throw "requests after close: " + calls.length;
+  if (calls[0][1].file_id !== 7 || calls[1][1].path !== "/cache/a.gcode.3mf") throw JSON.stringify(calls);
+  if (!rows[0].style.backgroundImage.includes("QUJD")) throw "not painted";
+  els.filesheet.hidden = false; thumbsTried = new Set(); calls = [];
+  await loadFileThumbs();
+  if (calls.some(c => c[1].file_id === 7)) throw "cached picture asked again";
+  if (calls.length !== 2) throw "misses not asked again on reopen: " + calls.length;
+  console.log("ok");
+})().catch(e => { console.log("FAIL " + e); process.exit(1); });
+"""
+        self._node(js)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_spools_block_from_feed(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        parts = [re.search(p, page, re.S) for p in (r"\nconst esc = .*?\n", r"\nconst trayText = .*?\n",
+                                                     r"\nfunction paintSpools\(r\) \{.*?\n\}\n", r"\nfunction checkSpools\(\) \{.*?\n\}\n",
+                                                     r"\nfunction spoolChoice\(\) \{.*?\n\}\n")]
+        self.assertTrue(all(parts))
+        ask = re.search(r"\nfunction ask\(.*?\n\}\n", page, re.S).group(0)
+        self.assertIn("paintSpools(r)", ask)
+        self.assertIn("then(r.confirm_token, spoolChoice())", ask)
+        self.assertIn('if (r.thumb) { $("cthumb").src = "data:image/png;base64," + r.thumb', ask)
+        self.assertIn('<div id="cspools" hidden></div>', page)
+        js = """
+const MODELCOL = c => c || "var(--panel2)", colourName = c => c === "#FFFFFF" ? "White" : c === "#FF0000" ? "Red" : "";
+let sels = [];
+const els = { cspools: { hidden: true, innerHTML: "", querySelectorAll: () => sels },
+  cspoolnote: { hidden: true, textContent: "" }, cyes: { disabled: false } };
+const sel = (value, preset, disabled = false, need = "") => ({ value, selectedIndex: 0, options: [{ disabled }],
+  dataset: { preset, need }, parentNode: { classList: { bad: false, toggle(_c, on) { this.bad = on; } } } });
+const $ = id => els[id];
+""" + "".join(p.group(0) for p in parts) + """
+const trays = [{ slot: "A1", label: "AMS 1 slot 1", type: "PLA", color: "#FFFFFF", empty: false },
+  { slot: "A3", label: "AMS 1 slot 3", type: null, color: null, empty: true },
+  { slot: "A4", label: "AMS 1 slot 4", type: "PLA", color: "#FF0000", empty: false }];
+const feed = [{ index: 0, type: "PLA", color: "#FFFFFF", slot: "A1", auto: "A1" }, { index: 1, type: "PLA", color: "#FF0000", slot: "A4", auto: "A4" }];
+paintSpools({ feed, trays, fixed: false });
+const h = els.cspools.innerHTML;
+if (els.cspools.hidden || !h.startsWith("<b>Spools</b>")) throw "no block";
+if ((h.match(/<select/g) || []).length !== 2) throw "one select per colour";
+if (!h.includes('<option value="A3" disabled>AMS 1 slot 3 · empty</option>')) throw "empty tray: " + h;
+if (!h.includes('<option value="A1" selected>PLA · White · AMS 1 slot 1 (best match)</option>')) throw "preset/best: " + h;
+if (!h.includes('data-preset="A4"') || !h.includes(" →")) throw "row";
+paintSpools({ feed: [{ index: 0, type: "PLA", color: null, slot: "external", auto: "external" }], trays: [], fixed: true });
+if (els.cspools.innerHTML.includes("<select") || !els.cspools.innerHTML.includes("External spool")) throw "fixed";
+paintSpools({});
+if (!els.cspools.hidden || els.cspools.innerHTML) throw "not hidden without feed";
+sels = [sel("A1", "A1"), sel("A4", "A4")];
+if (spoolChoice() !== null) throw "unchanged sends slots";
+sels[1].value = "A1";
+if (JSON.stringify(spoolChoice()) !== '["A1","A1"]') throw "changed: " + JSON.stringify(spoolChoice());
+// Other material: disabled, labelled with its material. No tray of the material: placeholder, row marked, Start off.
+sels = [];
+const mixed = [{ slot: "A1", label: "AMS 1 slot 1", type: "PLA", color: "#FFFFFF", empty: false },
+  { slot: "A2", label: "AMS 1 slot 2", type: "PETG", color: "#FF0000", empty: false }];
+paintSpools({ feed: [{ index: 0, type: "PLA", color: "#FFFFFF", slot: "A1", auto: "A1" },
+                     { index: 1, type: "PLA", color: "#FF0000", slot: null, auto: null }], trays: mixed, fixed: false });
+const m = els.cspools.innerHTML;
+if (!m.includes('<option value="A2" disabled>AMS 1 slot 2 · PETG</option>')) throw "other material: " + m;
+if (!m.includes('<option value="" disabled selected>Load PLA in the AMS</option>')) throw "placeholder: " + m;
+if (!m.includes('class="cspool bad"') || !m.includes('data-need="Colour 2 needs PLA: load it in the AMS"')) throw "bad row: " + m;
+sels = [sel("A1", "A1"), sel("", "", true, "Colour 2 needs PLA: load it in the AMS")];
+checkSpools();
+if (!els.cyes.disabled || els.cspoolnote.hidden || els.cspoolnote.textContent !== "Colour 2 needs PLA: load it in the AMS") throw "start not blocked";
+if (!sels[1].parentNode.classList.bad) throw "row not marked";
+sels[1] = sel("A1", "", false);
+checkSpools();
+if (els.cyes.disabled || !els.cspoolnote.hidden || sels[1].parentNode.classList.bad) throw "start still blocked";
+if (JSON.stringify(spoolChoice()) !== '["A1","A1"]') throw "picked null-preset row not sent";
+console.log("ok");
+"""
+        self._node(js)
+
+    @unittest.skipUnless(shutil.which("node"), "node not on PATH")
+    def test_confirm_sends_slots_only_when_changed_and_reopens_on_refusal(self):
+        page = (Path(server.__file__).parent / "app.html").read_text()
+        self.assertEqual(page.count('rpc("confirm_print_start"'), 1)  # every start goes through confirmStart
+        for fn in (r"async function reprint\(", r"async function pnStartPrint\("):
+            body = re.search(fn + r".*?\n\}\n", page, re.S).group(0)
+            self.assertIn("(t, slots) => act(", body)
+            self.assertIn("confirmStart({ token: t, idempotency_key: key(), printer: alias }, slots)", body)
+        m = re.search(r"\nasync function confirmStart\(.*?\n\}\n", page, re.S)
+        self.assertTrue(m)
+        js = """
+let calls = [], refuse = null, reopened = 0;
+const askAgain = () => reopened++;
+async function rpc(n, a) { calls.push(a); if (refuse) throw new Error(refuse); return {}; }
+""" + m.group(0) + """
+(async () => {
+  await confirmStart({ token: "t" }, null);
+  if ("slots" in calls[0]) throw "slots sent unchanged";
+  await confirmStart({ token: "t" }, ["A4", "A1"]);
+  if (JSON.stringify(calls[1].slots) !== '["A4","A1"]') throw "slots not sent";
+  refuse = "Can't start on A1: AMS 1 slot 3 is empty";
+  try { await confirmStart({ token: "t" }, ["A3"]); throw "no error"; } catch (e) { if (e.message !== refuse) throw e; }
+  if (reopened !== 1) throw "sheet not back";
+  refuse = "Printer offline";
+  try { await confirmStart({ token: "t" }, ["A3"]); } catch (e) {}
+  if (reopened !== 1) throw "reopened on another error";
+  console.log("ok");
+})().catch(e => { console.log("FAIL " + e); process.exit(1); });
+"""
+        self._node(js)
+
     def test_png_icons(self):
         here = Path(server.__file__).parent
         srcs = [i["src"] for i in json.loads((here / "manifest.json").read_text())["icons"]]

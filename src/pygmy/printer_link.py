@@ -413,7 +413,7 @@ def project_file(filename, ams_mapping=(254,), plate=1, flow_cali="on"):
         "ams_mapping2": [{"ams_id": 255, "slot_id": 255} if t is None else
                          {"ams_id": 255, "slot_id": 0} if t >= 254 else
                          {"ams_id": t // 4, "slot_id": t % 4} for t in ams_mapping],
-        "subtask_name": filename.replace(".3mf", "").replace(".gcode", ""),
+        "subtask_name": filename.rsplit("/", 1)[-1].replace(".3mf", "").replace(".gcode", ""),
         "profile_id": "0", "project_id": task, "subtask_id": task, "task_id": task,
     }}
 

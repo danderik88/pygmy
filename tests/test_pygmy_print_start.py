@@ -278,24 +278,23 @@ class PrintStartTest(unittest.TestCase):
         self.start(self.picked([0, 1], filaments=("PLA", "PETG")))
         self.link.start_print.assert_called_once_with("cubo.gcode.3mf", (0, 1))
 
-    def test_picked_slot_emptied_refuses_before_anything_is_sent(self):
+    def test_picked_slot_emptied_falls_back_to_the_ams_match(self):
+        """Like Bambu: a picked slot that is empty now is dropped; the colour takes its AMS best match."""
         self.state["ams"] = [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "FF0000FF"}]}]
-        with self.assertRaisesRegex(server.ToolError, "AMS slot A2 is empty now"):
-            self.prepare(self.picked([0, 1]))
-        self.link.start_print.assert_not_called()
-        self.upload_ftp.assert_not_called()
+        self.start(self.picked([0, 1]))
+        self.link.start_print.assert_called_once_with("cubo.gcode.3mf", (0, 0))
 
-    def test_picked_slot_with_other_material_refuses(self):
+    def test_picked_slot_with_other_material_falls_back(self):
         self.state["ams"] = [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "FF0000FF"},
                                                 {"id": 1, "tray_type": "PETG", "tray_color": "FFFFFFFF"}]}]
-        with self.assertRaisesRegex(server.ToolError, "AMS slot A2 now holds PETG, the file needs PLA"):
-            self.prepare(self.picked([0, 1]))
+        self.start(self.picked([0, 1]))
+        self.link.start_print.assert_called_once_with("cubo.gcode.3mf", (0, 0))
 
     def test_slot_changed_between_prepare_and_confirm_sends_nothing(self):
         self.state["ams"] = [{"id": 0, "tray": [{"id": i, "tray_type": "PLA", "tray_color": "FF0000FF"} for i in range(2)]}]
         token = payload(self.prepare(self.picked([0, 1])))["confirm_token"]
-        self.state["ams"] = [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "FF0000FF"}]}]
-        with self.assertRaises(server.ToolError):
+        self.state["ams"] = [{"id": 0, "tray": [{"id": 0, "tray_type": "PETG", "tray_color": "FF0000FF"}]}]
+        with self.assertRaisesRegex(server.ToolError, "Colour 1 needs PLA: no AMS slot holds it"):
             self.confirm(token)
         self.link.start_print.assert_not_called()
         self.upload_ftp.assert_not_called()

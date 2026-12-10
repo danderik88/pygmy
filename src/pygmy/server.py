@@ -118,6 +118,7 @@ CREATE TABLE IF NOT EXISTS settings (printer TEXT, key TEXT, value TEXT, PRIMARY
 CREATE TABLE IF NOT EXISTS print_requests (id INTEGER PRIMARY KEY, printer TEXT, url TEXT, created REAL, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, printer TEXT, file_id INTEGER, own INTEGER, created REAL);
 CREATE TABLE IF NOT EXISTS models (request_id INTEGER PRIMARY KEY, data BLOB);
+CREATE TABLE IF NOT EXISTS prints (id INTEGER PRIMARY KEY, printer TEXT, name TEXT, source TEXT, file_id TEXT, started REAL, result TEXT, closed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS error_codes (printer TEXT, code TEXT, description TEXT, first_seen REAL, last_seen REAL, count INTEGER, PRIMARY KEY (printer, code));
 """
 
@@ -160,18 +161,371 @@ LAST_STATE = {}
 ENDED, STARTED = ("FINISH", "FAILED"), ("PREPARE", "RUNNING")
 
 
-def track_plate(alias, state):
+def track_plate(alias, state, name=None):
     """Pygmy owns "plate to clear": on when a print ends, off when the next one starts or someone clears it.
 
-    The printer does not report it. A restart forgets the previous state, so no edge is invented after one.
+    The printer does not report it. A restart forgets the previous state, so no plate edge is invented after one.
+    `name` is the job the printer reports now; it decides which history row the end belongs to.
     """
     prev, LAST_STATE[alias] = LAST_STATE.get(alias), state
-    if prev is None or prev == state:
+    if prev == state:
+        return
+    if state in ENDED and prev in (None, "PREPARE", "RUNNING", "PAUSE"):
+        finish_print(alias, "ok" if state == "FINISH" else "failed", name)  # Klipper states map to the same words
+    if prev is None:
         return
     if prev in ("RUNNING", "PAUSE") and state in ENDED:
         set_plate_pending(alias, True)
     elif state in STARTED and prev not in ("RUNNING", "PAUSE", "PREPARE"):
         set_plate_pending(alias, False)
+
+
+def _job_key(name):
+    """A job name as the printer and the library spell it differently: no case, no .gcode/.3mf tail."""
+    name = (name or "").strip().lower()
+    while True:
+        for tail in (".gcode.3mf", ".3mf", ".gcode"):
+            if name.endswith(tail):
+                name = name[:-len(tail)]
+                break
+        else:
+            return name
+
+
+def record_print(printer, name, file_id):
+    """Remember a print Pygmy started; the result is filled in when the printer reports the end.
+
+    Older open rows are retired with an unknown result: they can never take a later print's end.
+    """
+    with DB:
+        DB.execute("UPDATE prints SET closed=1 WHERE printer=? AND closed=0", (printer,))
+        cur = DB.execute("INSERT INTO prints (printer, name, source, file_id, started, result, closed) VALUES (?,?,?,?,?,NULL,0)",
+                         (printer, name, "pygmy", None if file_id is None else str(file_id), time.time()))
+    return cur.lastrowid
+
+
+def finish_print(printer, result, name):
+    """Close the newest open row of this printer that is the job which ended; no match, no change."""
+    if not name:
+        return
+    with DB:
+        for row_id, row_name in DB.execute("SELECT id, name FROM prints WHERE printer=? AND closed=0 ORDER BY id DESC",
+                                           (printer,)).fetchall():
+            if _job_key(row_name) == _job_key(name):
+                DB.execute("UPDATE prints SET result=?, closed=1 WHERE id=?", (result, row_id))
+                return
+
+
+def reachable_file_ids():
+    """The library files a reprint can reach: the newest row per (printer, job) within each printer's newest 500, as integers."""
+    out = set()
+    for (printer,) in DB.execute("SELECT DISTINCT printer FROM prints").fetchall():
+        seen = set()
+        for h in print_history(printer, 500):  # newest first
+            key = _job_key(h["name"])
+            if key in seen:
+                continue
+            seen.add(key)
+            try:
+                out.add(int(h["file_id"]))
+            except (TypeError, ValueError):
+                pass
+    return out
+
+
+def history_file_ints():
+    """history_file_ids as the integers the library names its files by; a non-numeric id is skipped."""
+    out = set()
+    for i in history_file_ids():
+        try:
+            out.add(int(i))
+        except ValueError:
+            pass
+    return out
+
+
+def print_history(printer, limit):
+    rows = DB.execute("SELECT name, started, result, file_id FROM prints WHERE printer=? ORDER BY id DESC LIMIT ?",
+                      (printer, limit)).fetchall()
+    return [dict(zip(("name", "started", "result", "file_id"), r)) for r in rows]
+
+
+PRINTER_FILES = {}  # alias -> {"files", "error", "at", "gen", "running", "run", "started"}: the printer-side listing, read in the background
+PF_LOCK = threading.Lock()
+FTPS_LOCKS = {}  # alias -> Lock: one FTPS session at a time per printer (the listing read and a reprint download)
+FTPS_LOCKS_GUARD = threading.Lock()
+FTPS_WAIT = 15  # seconds a reprint download waits for the printer's FTPS lock
+
+
+def ftps_lock(alias):
+    with FTPS_LOCKS_GUARD:
+        return FTPS_LOCKS.setdefault(alias, threading.Lock())
+PF_DEAD = 120  # seconds after which a read that has not returned is treated as dead and a new one may start
+PF_TTL = 60  # seconds a listing counts as fresh; a stale one is still served while it refreshes
+
+
+def PF_SPAWN(fn):  # noqa: N802 - a seam: tests run the read when they choose
+    thread = threading.Thread(target=fn, name="printer-files", daemon=True)
+    thread.start()
+    return thread
+
+
+def invalidate_printer_files(printer):
+    """The next printer_files call refreshes (it still serves the old listing meanwhile); a read already running does not count."""
+    with PF_LOCK:
+        cached = PRINTER_FILES.get(printer)
+        if cached is not None:
+            cached["at"], cached["gen"] = 0, cached["gen"] + 1
+
+
+def _read_bambu_files(link, alias):
+    pin = lambda der: check_fingerprint(link.fingerprint_dir, f"{alias}-ftp", der)  # noqa: E731
+    return [{"name": f["name"], "path": f["path"], "when": f["mtime"], "result": None, "on_printer": True}
+            for f in ftps.list_files(link.host, link.access_code, check_cert=pin)]
+
+
+def _read_klipper_files(link):
+    """Moonraker's own job history, marked with whether the file is still in gcodes."""
+    try:
+        jobs = link._request("GET", "/server/history/list", limit=50, order="desc")["result"]["jobs"]
+        there = {f["path"] for f in link._request("GET", "/server/files/list", root="gcodes")["result"]}
+    except (urllib.error.URLError, OSError, ValueError, KeyError, TypeError) as err:
+        raise ToolError(f"Moonraker did not answer: {err}") from err
+    outcome = {"completed": "ok", "error": "failed", "cancelled": "failed"}
+    return [{"name": j["filename"], "path": j["filename"] if j["filename"] in there else None,
+             "when": j.get("end_time") or j.get("start_time") or 0, "result": outcome.get(j.get("status")),
+             "on_printer": j["filename"] in there} for j in jobs if j.get("filename")]
+
+
+def _refresh_printer_files(alias, gen, run):
+    files = error = None
+    try:
+        link = link_of(alias)
+        if isinstance(link, MoonrakerLink):
+            files = _read_klipper_files(link)
+        else:
+            with ftps_lock(alias):
+                files = _read_bambu_files(link, alias)
+    except (ToolError, ftps.FtpError) as err:
+        error = str(err) or type(err).__name__
+    except Exception as err:  # The thread must always end; the page says only that and the class, the traceback goes to the log.
+        traceback.print_exc()
+        error = f"unexpected error ({type(err).__name__})"
+    with PF_LOCK:
+        cached = PRINTER_FILES.get(alias)
+        if cached is None or cached.get("run") != run:
+            return  # The printer was removed, or this read was given up as dead and a newer one owns the entry.
+        cached["running"] = False
+        cached["error"] = error
+        if files is not None:
+            cached["files"] = files
+        cached["at"] = time.time() if cached["gen"] == gen else 0
+
+
+def _printer_files_state(alias):
+    """(listing or None, error or None, reading); starts a background read when the listing is missing or stale."""
+    with PF_LOCK:
+        cached = PRINTER_FILES.setdefault(alias, {"files": None, "error": None, "at": 0, "gen": 0, "running": False,
+                                                  "run": 0, "started": 0})
+        cached.setdefault("run", 0)  # an entry seeded by a test or by older code may lack them
+        cached.setdefault("started", 0)
+        now = time.time()
+        alive = cached["running"] and now - cached["started"] <= PF_DEAD  # a read that hangs is given up after PF_DEAD
+        start = not alive and now - cached["at"] > PF_TTL
+        gen = cached["gen"]
+        if start:
+            cached.update(running=True, run=cached["run"] + 1, started=now)
+        run = cached["run"]
+        state = (cached["files"], cached["error"], cached["running"])
+    if start:
+        try:
+            PF_SPAWN(lambda: _refresh_printer_files(alias, gen, run))
+        except Exception:  # No thread: say so; the next call tries again.
+            traceback.print_exc()
+            with PF_LOCK:
+                if cached["run"] == run:
+                    cached["running"] = False
+            return state[0], "could not start a background read", False
+    return state
+
+
+def tool_printer_files(args):
+    """A printer's recent files, newest first: its own listing merged with what Pygmy printed there."""
+    printer_id(args)
+    alias = args["printer"]
+    limit = args.get("limit", 5)
+    if type(limit) is not int or limit < 0:
+        raise ToolError("limit must be a whole number, 0 or more (0 lists everything)")
+    name = app_names_models()[0].get(alias, alias)
+    listing, error, reading = _printer_files_state(alias)
+    note = f"Could not read the files on {name}: {error}" if error else (
+        f"Reading the files on {name}\u2026" if listing is None and reading else None)
+    merged = {}
+    for f in listing or []:
+        mine = merged.get(_job_key(f["name"]))
+        if mine is None or f["when"] > mine["when"]:
+            merged[_job_key(f["name"])] = {**f, "file_id": None}
+    seen = set()
+    for h in print_history(alias, 500):  # newest first: the first row of a name is its latest run
+        key = _job_key(h["name"])
+        if key in seen:
+            continue
+        seen.add(key)
+        found = merged.get(key)
+        if found is not None:
+            found.update(file_id=h["file_id"], result=found["result"] or h["result"], when=max(found["when"], h["started"]))
+        elif listing is None or (h["file_id"] and library.exists(h["file_id"])):
+            # Only history is known (the printer was not read, or the file left it): a library copy keeps it printable.
+            merged[key] = {"name": h["name"], "path": None, "when": h["started"], "result": h["result"],
+                           "on_printer": False, "file_id": h["file_id"]}
+    rows = sorted((f for f in merged.values() if f["on_printer"] or f["file_id"] is not None or listing is None),
+                  key=lambda f: f["when"], reverse=True)
+    keys = ("name", "path", "when", "result", "on_printer", "file_id")
+    return as_text({"files": [{k: f[k] for k in keys} for f in (rows[:limit] if limit else rows)], "note": note,
+                    "reading": listing is None and bool(reading)})
+
+
+THUMB_CAP = 20 * 1024 * 1024  # bytes of cached file thumbnails; the oldest go first
+
+
+def thumbs_dir():
+    """Next to the library folder (Pygmy's data dir), so a test's temp dir holds it too."""
+    return Path(library.FOLDER).parent / "thumbs"
+
+
+def prune_thumbs():
+    files = []
+    for f in thumbs_dir().glob("*.b64"):
+        try:
+            st = f.stat()
+        except OSError:
+            continue
+        files.append((st.st_mtime, st.st_size, f))
+    total = sum(size for _m, size, _f in files)
+    for _m, size, f in sorted(files, key=lambda t: t[0]):
+        if total <= THUMB_CAP:
+            break
+        try:
+            f.unlink()
+            total -= size
+        except OSError:
+            pass
+
+
+def _thumb_of_3mf(data):
+    return plate_png(data, f"Metadata/plate_{sliced_plate(data)}.png", True)
+
+
+def _thumb_pick(names):
+    """Same picture as _thumb_of_3mf, chosen from the zip's names alone (None: none there, the preview needs the whole file)."""
+    num = next((m[1] for n in names if (m := re.fullmatch(r"Metadata/plate_(\d+)\.gcode", n))), "1")
+    want = f"Metadata/plate_{int(num)}.png"
+    return want if want in names else next((n for n in names if re.fullmatch(r"Metadata/plate_\d+\.png", n)), None)
+
+
+def _thumb_from_printer(link, path, pin):
+    """(png, how, bytes read) of a printer file, reading only as far as the picture.
+
+    Bambu writes the plate pictures first, then Metadata/plate_N.json of the sliced plate, the 3D model (can be
+    many MB) and the G-code: the read stops at plate_N.json, or at the model when there is a single picture, else
+    at the G-code. Files laid out otherwise are read whole (how says why)."""
+    plate = re.compile(r"Metadata/plate_(\d+)\.(json|gcode)")
+    walk = ftps.ZipWalk(keep=lambda n: re.fullmatch(r"Metadata/plate_\d+\.png", n) is not None,
+                        stop_at=lambda n: plate.fullmatch(n) is not None or n.startswith("3D/"))
+    found = []
+
+    def enough(block):
+        walk.feed(block)
+        while walk.halted and not found:
+            m = plate.fullmatch(walk.halted)
+            pics = [n for n in walk.names if re.fullmatch(r"Metadata/plate_\d+\.png", n)]
+            want = f"Metadata/plate_{int(m[1])}.png" if m else pics[0] if len(pics) == 1 else None
+            if want not in walk.kept and m and m[2] == "gcode":
+                want = _thumb_pick(walk.names)  # same choice as for a whole file
+            if want in walk.kept:
+                found.append(walk.kept[want])
+                return True
+            if m and m[2] == "gcode":
+                walk.error = f"no {want or 'plate picture'} before the G-code"
+                return False
+            walk.resume()
+        return False
+
+    data, stopped = ftps.read_until(link.host, link.access_code, path, enough, check_cert=pin)
+    if stopped:
+        return (base64.b64encode(found[0]).decode() if len(found[0]) < 2_000_000 else None), "range", len(data)
+    return _thumb_of_3mf(data), f"full ({walk.error or 'no G-code in the file'})", len(data)
+
+
+def tool_printer_file_thumb(args):
+    """Plate picture of one file in the Files popup: from the printer, else from Pygmy's copy. Never raises for a missing picture."""
+    printer_id(args)
+    alias = args["printer"]
+    path, file_id = args.get("path"), args.get("file_id")
+    if file_id is not None:
+        if type(file_id) is not int:
+            raise ToolError("No such file")
+        key = f"{alias}\0lib\0{file_id}"
+    elif isinstance(path, str) and path.strip() and not any(ord(c) < 32 for c in path):
+        listing = (PRINTER_FILES.get(alias) or {}).get("files") or []
+        mtime = next((f["when"] for f in listing if f.get("path") == path), 0)
+        key = f"{alias}\0{path}\0{mtime}"
+    else:
+        raise ToolError("Say which file: a path or a file_id")
+    cache = thumbs_dir() / (hashlib.sha1(key.encode()).hexdigest() + ".b64")
+    try:
+        png = cache.read_text()
+        print(f"thumb {alias} {(path or f'#{file_id}').rsplit('/', 1)[-1]}: cache {len(png)} B in 0.0 s", file=sys.stderr, flush=True)
+        return as_text({"png": png, "note": None})
+    except OSError:
+        pass
+    name = app_names_models()[0].get(alias, alias)
+    png = note = None
+    try:
+        if file_id is not None:
+            png = _thumb_of_3mf(library.read(file_id))
+        else:
+            link = link_of(alias)
+            if isinstance(link, MoonrakerLink):
+                raw = link.thumbnail(path)
+                png = base64.b64encode(raw).decode() if raw else None
+            else:
+                pin = lambda der: check_fingerprint(link.fingerprint_dir, f"{alias}-ftp", der)  # noqa: E731
+                lock = ftps_lock(alias)
+                if not lock.acquire(timeout=FTPS_WAIT):
+                    raise ToolError(f"{name} is busy reading its files")
+                started = time.monotonic()
+                try:
+                    png, how, size = _thumb_from_printer(link, path, pin)
+                finally:
+                    lock.release()
+                print(f"thumb {alias} {path.rsplit('/', 1)[-1]}: {how} {size} B in {time.monotonic() - started:.1f} s",
+                      file=sys.stderr, flush=True)
+        if png is None:
+            note = "This file has no picture"
+    except OSError as err:  # library copy gone
+        note = f"Could not read the file: {err.strerror or type(err).__name__}"
+    except ftps.NotFoundError:
+        note = f"The file is no longer on {name}"
+    except (ftps.FtpError, ToolError) as err:
+        note = f"Could not read the file from {name}: {err}"
+    except Exception as err:  # noqa: BLE001 - a picture is never worth an error
+        traceback.print_exc()
+        note = f"Could not get the picture ({type(err).__name__})"
+    if png:
+        try:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(png)
+            prune_thumbs()
+        except OSError:
+            pass
+    return as_text({"png": png, "note": note})
+
+
+def history_file_ids():
+    if DB is None:
+        return set()
+    return {r[0] for r in DB.execute("SELECT DISTINCT file_id FROM prints WHERE file_id IS NOT NULL").fetchall()}
 
 
 def set_plate_pending(alias, on):
@@ -190,7 +544,8 @@ def watch_plates():
     while True:
         for alias in list(LINKS):
             try:
-                track_plate(alias, str(link_of(alias).snapshot().get("state") or "").upper() or None)
+                snap = link_of(alias).snapshot()
+                track_plate(alias, str(snap.get("state") or "").upper() or None, snap.get("subtask_name"))
             except Exception as err:  # The next round tries again.
                 print(f"piatto {alias}: {err}", file=sys.stderr, flush=True)
         time.sleep(5)
@@ -793,7 +1148,8 @@ def open_db(path):
     DB = LockedDB(sqlite3.connect(path, check_same_thread=False))
     DB.executescript(SCHEMA)
     # Databases made by older versions lack these columns; on newer ones ALTER fails and is skipped.
-    for sql in ("ALTER TABLE uploads ADD COLUMN plate TEXT",
+    for sql in ("ALTER TABLE prints ADD COLUMN closed INTEGER DEFAULT 0",
+                "ALTER TABLE uploads ADD COLUMN plate TEXT",
                 "ALTER TABLE uploads ADD COLUMN feed TEXT",
                 "ALTER TABLE print_requests ADD COLUMN status TEXT DEFAULT 'pending'",
                 "ALTER TABLE print_requests ADD COLUMN file_id INTEGER",
@@ -985,7 +1341,7 @@ def start_not_seen_note(alias, params):
     """Say what the printer did with a start it never ran, instead of a bare "outcome unknown"."""
     try:
         raw = read_status(alias)
-        sent = load_upload(params["file_id"])["name"] if isinstance(params, dict) else None
+        sent = (params.get("reprint") or {}).get("name") or load_upload(params.get("file_id"))["name"] if isinstance(params, dict) else None
     except (ToolError, KeyError):
         return ""
     state = raw.get("state")
@@ -1027,6 +1383,15 @@ def consume_token(token, alias, action):
     return json.loads(row[0])
 
 
+def peek_token(token, alias, action):
+    """The params a valid token carries, without using it; None when it is not valid."""
+    if not isinstance(token, str):
+        return None
+    row = DB.execute("SELECT params FROM tokens WHERE hash=? AND printer=? AND action=? AND expires>?",
+                     (hashlib.sha256(token.encode()).hexdigest(), alias, action, time.time())).fetchone()
+    return json.loads(row[0]) if row else None
+
+
 def replay_of(key, alias, action, params):
     row = DB.execute("SELECT printer, action, params, outcome, detail FROM commands WHERE key=?", (key,)).fetchone()
     if row is None:
@@ -1056,12 +1421,40 @@ def start_klipper(link, name, data):
         raise ToolError("Comando non partito")
 
 
+def send_reprint(alias, job, raw, slots=None):
+    """Start a file already on the printer: no upload. A not-sent start is not retried: the lock stays and recheck decides."""
+    link = link_of(alias)
+    if isinstance(link, MoonrakerLink):
+        if not link.start_print(job["path"]):
+            raise ToolError("Comando non partito")
+        return
+    filaments = job["filaments"]
+    feed = None  # None: the external spool, like the library path
+    try:
+        if slots is not None:  # the spools the user picked on the sheet
+            feed = slots_feed(slots, token_filaments({"reprint": job}), raw)
+        elif onboard.ams_trays(raw.get("ams")):
+            if len(filaments) >= 2:
+                feed = multi_feed_tuple(filaments, raw)
+            else:
+                color = next((m[0] for f in filaments if (m := re.match(r"#[0-9A-Fa-f]{6}", f["color"]))), None)
+                feed = (feed_for({"filament": job["filament"]}, raw, color)[0],)
+    except ValueError as err:
+        raise ftps.UploadError(str(err)) from None  # nothing sent yet
+    mode = flow_cali(alias) if supports_flow_cali(getattr(link, "snapshot", dict)() or {}) else "auto"
+    kw = {"flow_cali": mode} if "flow_cali" in inspect.signature(link.start_print).parameters else {}
+    if not link.start_print(job["path"], feed or (254,), job["plate"], **kw):
+        raise ToolError("Comando non partito")
+
+
 def send_command(key, alias, action, params, raw):
     if action != "start":
         # Not sent means not retried: the lock stays and recheck decides.
         if not link_of(alias).command(action, **(params or {})):
             raise ToolError("Comando non partito")
         return
+    if params.get("reprint"):
+        return send_reprint(alias, params["reprint"], raw, params.get("slots"))
     row = DB.execute("SELECT u.name FROM uploads u WHERE file_id=?", (params["file_id"],)).fetchone()
     if row is None:
         raise ftps.UploadError("file non più presente in Pygmy: ricaricalo")
@@ -1073,21 +1466,29 @@ def send_command(key, alias, action, params, raw):
     if isinstance(link, MoonrakerLink):  # Klipper: plain G-code over HTTP, no AMS, no FTPS
         return start_klipper(link, row[0], data)
     feed = None  # None: the external spool, the A1's path unchanged
+    overridden = params.get("slots") is not None  # the spools the user picked on the sheet win over Print now's
+    filaments = upload_filaments(params["file_id"])
+    multi = not overridden and len(filaments) >= 2 and bool(onboard.ams_trays(raw.get("ams")))
     try:
-        picked = chosen_feed(params["file_id"], raw)
+        picked = None if overridden or multi else chosen_feed(params["file_id"], raw)
+        if overridden:
+            feed = slots_feed(params["slots"], token_filaments(params), raw)
     except ValueError as err:
         raise ftps.UploadError(str(err)) from None  # nothing sent yet
-    if picked is not None:
+    if overridden:
+        pass  # feed is the user's choice
+    elif multi:
+        try:  # the sheet's mapping: a saved pick that is external or stale falls back to the AMS
+            feed = multi_feed_tuple(filaments, raw, stored_feed(params["file_id"]))
+        except ValueError as err:
+            raise ftps.UploadError(str(err)) from None  # nothing sent yet
+    elif picked is not None:
         feed = picked if any(i != 254 for i in picked) else None  # all external: the plain path
     elif onboard.ams_trays(raw.get("ams")):
-        filaments = upload_filaments(params["file_id"])
-        if len(filaments) >= 2:
-            feed = filaments_feed(filaments, raw)  # raises UploadError: nothing sent yet
-        else:
-            try:
-                feed = (feed_for(load_upload(params["file_id"]), raw, upload_color(params["file_id"]))[0],)
-            except ValueError as err:
-                raise ftps.UploadError(str(err)) from None  # nothing sent yet
+        try:
+            feed = (feed_for(load_upload(params["file_id"]), raw, upload_color(params["file_id"]))[0],)
+        except ValueError as err:
+            raise ftps.UploadError(str(err)) from None  # nothing sent yet
     pin = lambda der: check_fingerprint(link.fingerprint_dir, f"{alias}-ftp", der)  # noqa: E731
     ftps.upload(link.host, link.access_code, row[0], data, check_cert=pin)
     # Not sent means not retried: the lock stays and recheck decides.
@@ -1102,8 +1503,8 @@ def send_command(key, alias, action, params, raw):
         raise ToolError("Comando non partito")
 
 
-def execute(alias, action, params, key, token=None):
-    """Send at most one command for this key. `params` is None when the token carries it."""
+def execute(alias, action, params, key, token=None, extra=None):
+    """Send at most one command for this key. `params` is None when the token carries it; `extra` is added to them."""
     if not (isinstance(key, str) and 8 <= len(key) <= 128):
         raise ToolError("idempotency_key mancante: stringa di 8-128 caratteri")
     with COMMAND_LOCK:
@@ -1113,6 +1514,8 @@ def execute(alias, action, params, key, token=None):
         assert_unlocked(alias, action)
         if token is not None:
             params = consume_token(token, alias, action)
+            if extra:
+                params = {**params, **extra}
         elif params is None and action in ("start", "stop", "temperature"):
             raise ToolError("token mancante o scaduto: rifai prepare_...")
         raw = read_status(alias)
@@ -1138,11 +1541,16 @@ def execute(alias, action, params, key, token=None):
         except ToolError:
             return {"printer": alias, "action": action, "outcome": "unknown", "detail": UNKNOWN}
         state, seen = wait_for_outcome(alias, action, params)
+        fid = params.get("file_id") if action == "start" and isinstance(params, dict) else None
+        if action == "start":  # sent: remembered even when the printer has not confirmed it yet
+            row = DB.execute("SELECT name FROM uploads WHERE file_id=?", (fid,)).fetchone() if fid is not None else None
+            reprint = params.get("reprint") if isinstance(params, dict) else None
+            record_print(alias, reprint["name"] if reprint else row[0] if row else (str(fid) if fid is not None else ""), fid)
+            if reprint:
+                invalidate_printer_files(alias)
         if seen:
-            if action == "start" and isinstance(params, dict):
-                fid = params.get("file_id")
-                if fid is not None:
-                    pop_queued(alias, fid)
+            if fid is not None:
+                pop_queued(alias, fid)
             return finish(key, alias, action, params, "confirmed", f"osservato stato {state}")
         note = start_not_seen_note(alias, params) if action == "start" else ""
         return {"printer": alias, "action": action, "outcome": "unknown", "detail": f"{note}; {UNKNOWN}" if note else UNKNOWN}
@@ -1394,7 +1802,7 @@ def upload_file(name, data):
             (file_id, name, facts["model"], facts["nozzle"], facts["filament"], facts["time_s"], facts["weight_g"], facts["plate"]),
         )
     ids_newest_first = [r[0] for r in DB.execute("SELECT file_id FROM uploads ORDER BY file_id DESC").fetchall()]
-    pruned = library.prune(ids_newest_first, keep=queued_file_ids())
+    pruned = library.prune(ids_newest_first, keep=queued_file_ids() | reachable_file_ids())
     if pruned:
         marks = ",".join("?" * len(pruned))
         with DB:
@@ -1431,14 +1839,8 @@ def feed_for(upload, raw, color):
                              {"material": tray.get("tray_type"), "color": tray.get("tray_color")})
 
 
-def upload_filaments(file_id):
-    """Every filament in the stored 3mf: [{"id", "type", "color"}], id 1-based. Empty when unreadable."""
-    if DB is None:
-        return []
-    try:
-        data = library.read(file_id)
-    except FileNotFoundError:
-        return []
+def filaments_of(data):
+    """Every filament in a sliced 3mf's bytes: [{"id", "type", "color"}], id 1-based. Empty when unreadable."""
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             info = metadata(archive, "Metadata/slice_info.config").decode()
@@ -1453,6 +1855,17 @@ def upload_filaments(file_id):
             fid = len(out) + 1
         out.append({"id": fid, "type": attrs.get("type", ""), "color": attrs.get("color", "")})
     return out
+
+
+def upload_filaments(file_id):
+    """Every filament in the stored 3mf: [{"id", "type", "color"}], id 1-based. Empty when unreadable."""
+    if DB is None:
+        return []
+    try:
+        data = library.read(file_id)
+    except FileNotFoundError:
+        return []
+    return filaments_of(data)
 
 
 def upload_color(file_id):
@@ -1524,21 +1937,150 @@ def chosen_feed(file_id, raw):
     return feed
 
 
-def filaments_feed(filaments, raw):
-    """AMS tray per filament id (None: no filament with that id). UploadError if a filament has no slot."""
-    trays = onboard.ams_trays(raw.get("ams"))
-    tray = (raw.get("vt_tray") or [{}])[0] or {}
-    external = {"material": tray.get("tray_type"), "color": tray.get("tray_color")}
-    feed = [None] * max(f["id"] for f in filaments)
-    for f in filaments:
+def hex_color(color):
+    """'#RRGGBB' from a file colour (#RRGGBB) or a tray colour (RRGGBBAA); None when unknown."""
+    match = re.match(r"#?([0-9A-Fa-f]{6})", color or "")
+    return "#" + match[1].upper() if match else None
+
+
+def slot_id(index):
+    """AMS tray index -> slot id as the app draws it ('A1', 'HT1'); 254 -> 'external'."""
+    return "external" if index == 254 else onboard.slot_name(index // 4, index % 4)
+
+
+def slot_label(slot):
+    """'A2' -> 'AMS 1 slot 2', 'HT1' -> 'AMS HT1', 'external' -> 'External spool'."""
+    if slot == "external":
+        return "External spool"
+    match = re.fullmatch(r"([A-D])([1-4])", slot)
+    return f"AMS {ord(match[1]) - 64} slot {match[2]}" if match else f"AMS {slot}"
+
+
+def norm_slot(slot):
+    """A slot id as the SLOT schema takes it (A2, b1, HT, external) -> 'A2' / 'HT1' / 'external'. ValueError otherwise."""
+    s = str(slot).strip().upper()
+    s = "HT1" if s == "HT" else s
+    if s == "EXTERNAL":
+        return "external"
+    if not re.fullmatch(r"[A-D][1-4]|HT[1-9]\d*", s):
+        raise ValueError(f"Unknown slot {slot}: use A1..D4, HT, HT1..HT9 or external")
+    return s
+
+
+def plate_filaments(filaments, upload, color):
+    """The plate's filaments; one from the file's summary when the 3mf lists none."""
+    return filaments or [{"id": 1, "type": upload.get("filament") or "", "color": color or ""}]
+
+
+def spool_sheet(alias, raw, upload, color, filaments, stored=None):
+    """{"feed", "trays", "fixed"} for the start sheet: the spool per colour, preset to `stored` (Print now) else automatic."""
+    filaments = plate_filaments(filaments, upload, color)
+    vt = (raw.get("vt_tray") or [{}])[0] or {}
+    ams = onboard.ams_trays(raw.get("ams"))
+    one = lambda: [{"index": 0, "type": upload.get("filament") or filaments[0]["type"],  # noqa: E731
+                    "color": hex_color(color or filaments[0]["color"]), "slot": "external", "auto": "external"}]
+    if isinstance(link_of(alias), MoonrakerLink):
+        return {"feed": one(), "trays": [], "fixed": True}
+    trays = [{"slot": t["slot"], "label": slot_label(t["slot"]), "type": t["material"], "color": hex_color(t["color"]),
+              "empty": False} for t in ams]
+    trays.append({"slot": "external", "label": "External spool", "type": vt.get("tray_type") or "",
+                  "color": hex_color(vt.get("tray_color")), "empty": not vt.get("tray_type")})
+    if not ams:
+        return {"feed": one(), "trays": trays, "fixed": True}
+    multi = len(filaments) > 1  # like Bambu: every colour of a multi-colour plate goes to an AMS tray, never the external spool
+    if multi:
+        trays.pop()
+    if multi:  # the same mapping a confirm without slots sends; None: no AMS tray of that material, the app blocks
+        autos, slots = multi_feed(filaments, raw), multi_feed(filaments, raw, stored)
+    else:
+        external = {"material": vt.get("tray_type"), "color": vt.get("tray_color")}
         try:
-            index, _note = onboard.pick_feed(f["type"], f["color"], trays, external)
+            autos = [onboard.pick_feed(filaments[0]["type"], filaments[0]["color"], ams, external)[0]]
         except ValueError:
-            index = 254
-        if index == 254:  # the external spool holds one colour, never the whole plate
-            raise ftps.UploadError(f"Nessuno slot AMS per il filamento {f['id']} ({f['type']} {f['color']})")
+            autos = [None]
+        f = filaments[0]
+        picked = stored[f["id"] - 1] if stored and f["id"] <= len(stored) else None
+        slots = [picked if picked is not None else autos[0]]
+    feed = []
+    for f, auto, slot in zip(filaments, autos, slots):
+        feed.append({"index": f["id"] - 1, "type": f["type"], "color": hex_color(f["color"]),
+                     "slot": None if slot is None else slot_id(slot), "auto": None if auto is None else slot_id(auto)})
+    return {"feed": feed, "trays": trays, "fixed": False}
+
+
+def slots_feed(slots, filaments, raw):
+    """The feed for the slots the user picked, one per filament in sheet order, checked against what is loaded now.
+
+    None when every filament uses the external spool (the plain start). ValueError (English, with the reason) otherwise.
+    """
+    if not isinstance(slots, list) or not all(isinstance(s, str) for s in slots):
+        raise ValueError("slots must be a list of slot ids like A1, HT1 or external")
+    if len(slots) != len(filaments):
+        raise ValueError(f"slots has {len(slots)} entries, this plate uses {len(filaments)} filaments")
+    trays = {t["slot"]: t for t in onboard.ams_trays(raw.get("ams"))}
+    vt = (raw.get("vt_tray") or [{}])[0] or {}
+    feed = [None] * max(f["id"] for f in filaments)
+    for f, slot in zip(filaments, slots):
+        slot = norm_slot(slot)
+        if slot == "external" and trays and len(filaments) > 1:
+            raise ValueError("The external spool can't be used in a multi-colour print: pick an AMS slot")
+        if slot == "external":
+            held, index = vt.get("tray_type"), 254
+        else:
+            tray = trays.get(slot)
+            held, index = (tray["material"], tray["index"]) if tray else (None, None)
+        if not held:
+            raise ValueError(f"{slot_label(slot)} is empty")
+        if f["type"] and held.upper() != f["type"].upper():
+            raise ValueError(f"{slot_label(slot)} holds {held}, colour {f['id']} needs {f['type']}")
+        feed[f["id"] - 1] = index
+    return None if all(i in (254, None) for i in feed) else tuple(feed)
+
+
+def multi_feed(filaments, raw, stored=None):
+    """The effective AMS tray per colour of a multi-colour plate, aligned with `filaments` (one list for the sheet and the start).
+
+    Like Bambu, never the external spool: a saved pick (`stored`, tray index per filament id) wins while that tray
+    still holds the colour's material; an external or stale pick falls back to the AMS tray of that material with
+    the nearest colour. None: no AMS tray holds it.
+    """
+    trays = onboard.ams_trays(raw.get("ams"))
+    held = {t["index"]: (t.get("material") or "").upper() for t in trays}
+    out = []
+    for f in filaments:
+        picked = stored[f["id"] - 1] if stored and f["id"] <= len(stored) else None
+        if picked not in held or (f["type"] and held[picked] != f["type"].upper()):
+            picked = None  # external, empty now or another material: like no pick
+        if picked is None:
+            try:
+                picked = onboard.pick_feed(f["type"], f["color"], trays, None)[0]
+            except ValueError:
+                picked = None
+            if picked == 254:  # unknown material matched the empty external entry
+                picked = None
+        out.append(picked)
+    return out
+
+
+def multi_feed_tuple(filaments, raw, stored=None):
+    """multi_feed as the MQTT mapping (index = filament id - 1). ValueError naming the first colour with no AMS tray."""
+    picks = multi_feed(filaments, raw, stored)
+    for f, index in zip(filaments, picks):
+        if index is None:
+            raise ValueError(f"Colour {f['id']} needs {f['type'] or 'its filament'}: no AMS slot holds it."
+                             " Load it in the AMS or pick a slot")
+    feed = [None] * max(f["id"] for f in filaments)
+    for f, index in zip(filaments, picks):
         feed[f["id"] - 1] = index
     return tuple(feed)
+
+
+def token_filaments(params):
+    """The plate's filaments for the params a start token carries."""
+    job = params.get("reprint")
+    if job:
+        return plate_filaments(job.get("filaments"), {"filament": job.get("filament")}, None)
+    return plate_filaments(upload_filaments(params["file_id"]), load_upload(params["file_id"]), None)
 
 
 def file_fits(profile, upload, raw):
@@ -1556,7 +2098,7 @@ def file_fits(profile, upload, raw):
     return None
 
 
-def check_compatible(profile, upload, raw, color=None, file_id=None):
+def check_compatible(profile, upload, raw, color=None, file_id=None, filaments=None):
     reason = file_fits(profile, upload, raw)
     if reason:
         return reason
@@ -1565,6 +2107,10 @@ def check_compatible(profile, upload, raw, color=None, file_id=None):
     ams = onboard.ams_trays(raw.get("ams"))
     if not ams and raw.get("tray_now") == NO_FILAMENT_TRAY:
         return "nessun filamento caricato"
+    if not filaments:
+        filaments = upload_filaments(file_id) if file_id is not None else []
+    if ams and len(filaments) >= 2:
+        return None  # like Bambu: the sheet opens, an unmatched colour shows there and blocks the start
     if file_id is not None:
         try:
             picked = chosen_feed(file_id, raw)
@@ -1575,12 +2121,8 @@ def check_compatible(profile, upload, raw, color=None, file_id=None):
         if picked is not None:
             ams = None  # one external spool: checked below like a printer without AMS
     if ams:
-        filaments = upload_filaments(file_id) if file_id is not None else []
         try:
-            if len(filaments) >= 2:
-                filaments_feed(filaments, raw)
-            else:
-                feed_for(upload, raw, color)
+            feed_for(upload, raw, color)
         except (ValueError, ftps.UploadError) as err:
             return str(err)
         return None
@@ -2010,15 +2552,35 @@ def tool_prepare_print_start(args):
     pid = printer_id(args)
     alias = args["printer"]
     require_support(alias, "start")
-    upload = load_upload(args.get("file_id"))
+    file_id = args.get("file_id")
+    upload = load_upload(file_id)
+    try:
+        data = library.read(file_id)
+    except FileNotFoundError:
+        data = b""
+    thumb = plate_png(data, f"Metadata/plate_{sliced_plate(data)}.png", True) if data else None
+    return start_sheet(alias, pid, upload, upload_color(file_id), file_id,
+                       {"file_id": args["file_id"]}, args.get("slot"), filaments_of(data) if data else [], thumb)
+
+
+def stored_feed(file_id):
+    """The trays Print now (or a chosen slot) stored for this file, unchecked; None when nothing was picked."""
+    row = DB.execute("SELECT feed FROM uploads WHERE file_id=?", (file_id,)).fetchone() if DB is not None and file_id is not None else None
+    return json.loads(row[0]) if row and row[0] else None
+
+
+def start_sheet(alias, pid, upload, color, file_id, params, slot=None, filaments=(), thumb=None):
+    """The checks, the plate photo and the confirm token of a print start; `params` is what the token carries.
+
+    The answer carries feed/trays/fixed (the spool per colour, for the app) and thumb (base64 plate PNG or None).
+    """
     with COMMAND_LOCK:
         assert_unlocked(alias)
         raw = read_status(alias)
-        color = upload_color(args.get("file_id"))
         profile = load_profile(alias)
-        if args.get("slot"):
-            pick_slot(args["slot"], args.get("file_id"), raw)
-        reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, args.get("file_id")) or plate_mismatch(alias, upload)
+        if slot:
+            pick_slot(slot, file_id, raw)
+        reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, file_id, list(filaments)) or plate_mismatch(alias, upload)
         if reason:
             raise ToolError(f"Can't start on {alias}: {reason}")
         jpeg = snapshot_jpeg(pid)
@@ -2034,23 +2596,138 @@ def tool_prepare_print_start(args):
             f"circa {upload['time_s'] // 60} minuti{weight}. {filament_note(alias, upload)} "
             "Guarda la foto: il piatto deve essere libero."
         )
-        if args.get("slot"):
-            summary += f" Slot: {args['slot']} (chosen)."
-        if feed_note and not args.get("slot"):  # a chosen slot wins over the nearest colour
+        if slot:
+            summary += f" Slot: {slot} (chosen)."
+        if feed_note and not slot:  # a chosen slot wins over the nearest colour
             summary += " Colour: " + feed_note + "."
         for unit in raw.get("ams_units") or []:
             if unit.get("drying"):
                 summary += (f" AMS {unit.get('unit')} is drying: some printers refuse to start a print while an AMS is drying;"
                             " stop the drying first if the start fails.")
-        text = issue_token(alias, "start", {"file_id": args["file_id"]}, summary, photo_url=store_photo(jpeg))
+        spools = spool_sheet(alias, raw, upload, color, list(filaments), stored_feed(file_id))
+        text = issue_token(alias, "start", params, summary, photo_url=store_photo(jpeg), **spools, thumb=thumb)
         return [image_content(jpeg)] + text
+
+
+def _busy_reason(alias, raw):
+    name = app_names_models()[0].get(alias, alias)
+    state = raw.get("state")
+    return f"{name} is paused" if state == "PAUSE" else f"{name} is printing" if state in ("RUNNING", "PREPARE") else None
+
+
+def _reprint_download(alias, link, name):
+    """(path, bytes) of a .3mf still on the Bambu printer, or None when it is not there. ToolError when the printer cannot be read."""
+    pin = lambda der: check_fingerprint(link.fingerprint_dir, f"{alias}-ftp", der)  # noqa: E731
+    listing, _error, _reading = _printer_files_state(alias)
+    if listing is not None:
+        paths = [f["path"] for f in listing if f["name"] == name and f.get("path") and f.get("on_printer")]
+    else:  # no listing yet: "not listed" is not "gone", so ask the printer for the file itself
+        paths = [name, f"cache/{name}"]
+    pretty = app_names_models()[0].get(alias, alias)
+    lock = ftps_lock(alias)
+    if not lock.acquire(timeout=FTPS_WAIT):
+        raise ToolError(f"{pretty} is busy reading its files, try again in a moment")
+    try:
+        for path in paths:
+            try:
+                return path, ftps.download(link.host, link.access_code, path, check_cert=pin)
+            except ftps.NotFoundError:
+                continue  # only a missing file moves on to the next path or the library copy
+            except ftps.FtpError as err:
+                raise ToolError(f"Could not read {name} from the printer: {err}") from err
+    finally:
+        lock.release()
+    return None
+
+
+def tool_prepare_reprint(args):
+    """Print a file again: from the printer's own storage, else from Pygmy's copy. Same sheet and confirm as a new print."""
+    pid = printer_id(args)
+    alias = args["printer"]
+    require_support(alias, "start")
+    name = args.get("name")
+    pretty = app_names_models()[0].get(alias, alias)
+    klipper = isinstance(link_of(alias), MoonrakerLink)  # Klipper names are checked against its own listing, so dir/x.gcode works
+    if (not isinstance(name, str) or not name.strip() or any(ord(c) < 32 for c in name)
+            or (not klipper and (any(c in name for c in "/\\") or name.strip() == ".."))):
+        raise ToolError("Invalid file name")
+    raw = read_status(alias)
+    reason = _busy_reason(alias, raw)  # before any download
+    if reason:
+        raise ToolError(f"Can't reprint: {reason}")
+    assert_unlocked(alias)  # cheap refusals before any download
+    reason = blocked_reason("start", raw)
+    if reason:
+        raise ToolError(f"Can't reprint: {reason}")
+    link = link_of(alias)
+    if isinstance(link, MoonrakerLink):
+        files, _error, _reading = _printer_files_state(alias)
+        if files is None:
+            files = _read_klipper_files(link)
+        if not any(f["name"] == name and f.get("path") for f in files):
+            raise ToolError(f"Can't reprint: the file is no longer on {pretty}")
+        with COMMAND_LOCK:
+            assert_unlocked(alias)
+            raw = read_status(alias)
+            reason = blocked_reason("start", raw)
+            if reason:
+                raise ToolError(f"Can't start on {alias}: {reason}")
+            jpeg = snapshot_jpeg(pid)
+            summary = f"Reprint of '{name}' on {alias}. Guarda la foto: il piatto deve essere libero."
+            path = next(f["path"] for f in files if f["name"] == name and f.get("path"))
+            try:
+                png = link.thumbnail(path)
+            except Exception:  # noqa: BLE001 - a missing picture never blocks the start
+                png = None
+            spools = spool_sheet(alias, raw, {"filament": None}, None, [])
+            text = issue_token(alias, "start", {"reprint": {"name": name, "path": path}}, summary,
+                               photo_url=store_photo(jpeg), **spools,
+                               thumb=base64.b64encode(png).decode() if isinstance(png, bytes) else None)
+            return [image_content(jpeg)] + text
+    found = _reprint_download(alias, link, name)
+    if found is None:
+        key = _job_key(name)
+        newest = next((h for h in print_history(alias, 500) if _job_key(h["name"]) == key), None)  # the row printer_files shows
+        file_id = newest["file_id"] if newest and newest["file_id"] and library.exists(newest["file_id"]) else None
+        if file_id is None:
+            raise ToolError(f"Can't reprint: the file is no longer on {pretty} and Pygmy has no copy")
+        return tool_prepare_print_start({"printer": alias, "file_id": int(file_id)})
+    path, data = found
+    upload = {**inspect_3mf(data), "name": name}
+    filaments = filaments_of(data)
+    color = next((m[0] for f in filaments if (m := re.match(r"#[0-9A-Fa-f]{6}", f["color"]))), None)
+    plate = sliced_plate(data)
+    params = {"reprint": {"name": name, "path": path, "plate": plate, "filament": upload["filament"],
+                          "filaments": filaments}}
+    return start_sheet(alias, pid, upload, color, None, params, filaments=filaments,
+                       thumb=plate_png(data, f"Metadata/plate_{plate}.png", True))
 
 
 def tool_confirm_print_start(args):
     printer_id(args)
-    AXES.pop(args["printer"], None)
-    require_support(args["printer"], "start")
-    return command_reply(execute(args["printer"], "start", None, args.get("idempotency_key"), token=args.get("token")))
+    alias = args["printer"]
+    require_support(alias, "start")
+    slots = args.get("slots")
+    extra = None
+    if slots is not None and not isinstance(link_of(alias), MoonrakerLink):  # Klipper: one spool, nothing to choose
+        params = peek_token(args.get("token"), alias, "start")
+        if params is not None:  # a bad token gets execute's usual refusal
+            try:  # checked before the token is used: a refused choice keeps the sheet valid
+                slots_feed(slots, token_filaments(params), read_status(alias))
+            except ValueError as err:
+                raise ToolError(f"Can't start on {alias}: {err}") from None
+            extra = {"slots": slots}  # checked again at send time, against the AMS of that moment
+    elif slots is None and not isinstance(link_of(alias), MoonrakerLink):
+        params = peek_token(args.get("token"), alias, "start")
+        filaments = token_filaments(params) if params is not None else []
+        raw = read_status(alias) if len(filaments) >= 2 else {}
+        if onboard.ams_trays(raw.get("ams")):
+            try:  # what the start will send; the token stays valid: load the spool or pick the slots and confirm again
+                multi_feed_tuple(filaments, raw, params.get("file_id") is not None and stored_feed(params["file_id"]) or None)
+            except ValueError as err:
+                raise ToolError(f"Can't start on {alias}: {err}") from None
+    AXES.pop(alias, None)
+    return command_reply(execute(alias, "start", None, args.get("idempotency_key"), token=args.get("token"), extra=extra))
 
 
 # Where the head and bed may go, per model, measured on the real printer with the user watching.
@@ -3749,6 +4426,7 @@ TOKEN = {"token": {"type": "string", "description": "confirm_token restituito da
 TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
 FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script pygmy-upload.sh"}}
 SLOT = {"slot": {"type": "string", "description": "optional AMS slot to use, e.g. A2, B1, HT or external; default: the tray matching the file's material and nearest colour"}}
+SLOTS = {"slots": {"type": "array", "items": {"type": "string"}, "description": "optional: one slot id per row of the sheet's feed (A1..D4, HT1.., external) to use instead of the slot it shows; omit to use the sheet's choice"}}
 CONFIRM_RULE = " Mostra il riepilogo all'utente e chiama il confirm solo dopo il suo si' esplicito."
 HOME_AXES = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X (Z fermo), all = G28 (Z tasta il piatto)"}}
 HOME_AXES_KLIPPER = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X Y (Z fermo), all = G28 (Z tasta il piatto)"}}
@@ -3787,7 +4465,8 @@ TOOLS = {
     "prepare_temperature": (tool_prepare_temperature, "Prepara una temperatura sopra soglia." + CONFIRM_RULE, schema(**TEMP), True),
     "confirm_temperature": (tool_confirm_temperature, "Applica la temperatura preparata, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
     "prepare_print_start": (tool_prepare_print_start, "Controlla stampante e file e scatta la foto del piatto. Mostra foto, photo_url e riepilogo completo, avvisi sulla bobina compresi, all'utente e chiama il confirm solo dopo il suo si' esplicito.", {**schema(**FILE_ID, **SLOT), "required": ["printer", "file_id"]}, True),
-    "confirm_print_start": (tool_confirm_print_start, "Avvia la stampa preparata, dopo il si' dell'utente sulla foto del piatto.", schema(**TOKEN, **KEY), True),
+    "prepare_reprint": (tool_prepare_reprint, "Prepares printing a file again from the printer's own storage (or Pygmy's copy if it left the printer). Use a name from printer_files. Same answer and same confirm_print_start as prepare_print_start.", optional_props(("name",), name={"type": "string", "description": "File name as printer_files lists it"}), True),
+    "confirm_print_start": (tool_confirm_print_start, "Avvia la stampa preparata, dopo il si' dell'utente sulla foto del piatto.", {**schema(**TOKEN, **KEY, **SLOTS), "required": ["printer", "token", "idempotency_key"]}, True),
     "prepare_home": (tool_prepare_home, "Prepara l'azzeramento assi con la foto del piatto: giudica la foto prima di confermare. Mai durante una stampa." + CONFIRM_RULE, schema(**HOME_AXES), True),
     "confirm_home": (tool_confirm_home, "Esegue l'azzeramento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
     "move": (tool_move, f"Sposta gli assi in mm assoluti, solo dopo azzeramento completo. Z scende libera solo nella posa sicura X-48 Y256, altrimenti prepare_move e confirm_move.", optional_axes(**KEY), True),
@@ -3823,6 +4502,7 @@ TOOLS = {
     "ready_files": (tool_ready_files, "File affettati nella cartella di Pygmy, i piu recenti prima, pronti per prepare_print_start.", schema(), False),
     "queue_add": (tool_queue_add, "Mette un file in coda per questa stampante. own=true: la voce possiede il file e quando viene rimossa senza altre voci il file viene eliminato.", optional_props(("file_id",), own={"type": "boolean"}), True),
     "queue_remove": (tool_queue_remove, "Rimuove una voce dalla coda. Se own e nessun altro uso del file, elimina anche il file.", schema(id={"type": "integer"}), True),
+    "printer_files": (tool_printer_files, "The printer's recent files, newest first, with the result of the last print of each and whether the file is still on the printer. limit defaults to 5, 0 lists all. note explains a listing that is still being read or could not be read.", optional_props((), limit={"type": "integer", "description": "How many files, default 5; 0 = all"}), False),
     "queue_list": (tool_queue_list, "Coda di questa stampante, la piu' vecchia prima.", schema(), False),
     "request_print": (tool_request_print, "Mette in coda un link Printables o Thingiverse per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://www.printables.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
     "slice_request": (tool_slice_request, "Affetta una richiesta in draft: stampante (anche diversa), uno slot per colore del modello, impostazioni, copie. standard=true ignora choices.", optional_props(("id", "slots"), id={"type": "integer"}, slots={"type": "array", "items": {"type": "string"}, "description": "Uno slot per colore, nell'ordine di facts.colors"}, choices={"type": "object"}, copies={"type": "integer", "minimum": 1, "maximum": 20}, standard={"type": "boolean"}), True),
@@ -4685,6 +5365,8 @@ def add_link(alias, entry, der=None):
 
 def drop_link(alias):
     link = LINKS.pop(alias, None)
+    with PF_LOCK:
+        PRINTER_FILES.pop(alias, None)
     if link is not None:
         link.stop()
     FEEDS.pop(alias, None)
@@ -5004,6 +5686,9 @@ APP_TOOLS = {
     "file_preview": (tool_file_preview, "Anteprima della piastra affettata di un file.",
                      {"type": "object", "properties": {"file_id": {"type": "integer"}},
                       "required": ["file_id"]}, True),
+    "printer_file_thumb": (tool_printer_file_thumb, "Plate picture of a file in the Files popup.",
+                           {"type": "object", "properties": {"printer": {"type": "string"}, "path": {"type": "string"},
+                                                             "file_id": {"type": "integer"}}, "required": ["printer"]}, False),
     "print_preview": (tool_print_preview, "Immagine del lavoro in stampa.", {}, True),
     "add_printer": (tool_add_printer, "", {}, True),
     "identify_printer": (tool_identify_printer, "", {}, True),
