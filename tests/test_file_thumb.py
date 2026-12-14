@@ -126,8 +126,8 @@ class FileThumb(unittest.TestCase):
             for n, png in pngs:
                 z.writestr(f"Metadata/plate_{n}.png", png, zipfile.ZIP_STORED)
                 z.writestr(f"Metadata/plate_{n}_small.png", png[:10], zipfile.ZIP_STORED)
-            if json_plate:
-                z.writestr(f"Metadata/plate_{json_plate}.json", "{}")
+            for j in (json_plate if isinstance(json_plate, tuple) else (json_plate,) if json_plate else ()):
+                z.writestr(f"Metadata/plate_{j}.json", "{}")
             z.writestr("3D/3dmodel.model", model or os.urandom(1_000_000))
             z.writestr(f"Metadata/plate_{gcode_plate}.gcode", os.urandom(2_000_000))
             z.writestr("Metadata/slice_info.config", "<config/>")
@@ -148,12 +148,40 @@ class FileThumb(unittest.TestCase):
                 self.assertRegex(logged, rf"thumb a1 {re.escape(name)}: range \d+ B in \d+\.\d s")
                 print(f"\n  thumb read {sent} of {len(blob)} bytes", file=sys.stderr)
 
-    def test_thumb_picks_the_sliced_plate_from_its_json(self):
+    def test_thumb_picks_the_sliced_plate_from_its_gcode(self):
         pngs = [(n, PNG + bytes([n])) for n in (1, 2, 3, 4)]
         made = self._real_ftp("multi.gcode.3mf", self.bambu_3mf(pngs, json_plate=3, gcode_plate=3))
         out = self.thumb(path="cache/multi.gcode.3mf")
         self.assertEqual(base64.b64decode(out["png"]), PNG + b"\x03")
-        self.assertLess(sum(f.sent for f in made), 100_000)
+        self.assertLess(sum(f.sent for f in made), 1_300_000)  # past the model, not into the G-code
+
+    def test_thumb_ignores_the_json_of_other_plates(self):
+        # Real Bambu files: plate_1.json is always there, the sliced plate is the one with the G-code.
+        pngs = [(n, PNG + bytes([n])) for n in (1, 2, 3, 4)]
+        made = self._real_ftp("legs.gcode.3mf", self.bambu_3mf(pngs, json_plate=(1, 3, 4), gcode_plate=3))
+        out = self.thumb(path="cache/legs.gcode.3mf")
+        self.assertEqual(base64.b64decode(out["png"]), PNG + b"\x03")
+        self.assertLess(sum(f.sent for f in made), 1_300_000)  # past the model, not into the G-code
+
+    def test_thumb_cache_key_is_versioned(self):
+        self.thumb()
+        names = [f.name for f in server.thumbs_dir().glob("*.b64")]
+        import hashlib
+        old = hashlib.sha1("a1\0cache/cube.gcode.3mf\0" .encode() + str(self.mtime).encode()).hexdigest() + ".b64"
+        self.assertEqual(len(names), 1)
+        self.assertNotEqual(names[0], old)  # pictures cached before the plate fix are not reused
+
+    def test_job_thumb_is_the_sliced_plate(self):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            for n in (1, 2, 3):
+                z.writestr(f"Metadata/plate_{n}.png", PNG + bytes([n]))
+            z.writestr("Metadata/plate_2.gcode", "G28")
+        server.library.save(9, buf.getvalue())
+        server.DB.execute("INSERT INTO uploads (file_id, name) VALUES (9, 'job.gcode.3mf')")
+        server.DB.execute("INSERT INTO print_requests (printer, url, created, status, file_id, file_name) "
+                          "VALUES ('a1', '', 0, 'started', 9, 'job.gcode.3mf')")
+        self.assertEqual(base64.b64decode(server.bambu_preview("a1", "job.gcode.3mf")), PNG + b"\x02")
 
     def test_thumb_without_json_stops_at_the_model_or_gcode(self):
         made = self._real_ftp("one.gcode.3mf", self.bambu_3mf(json_plate=None))

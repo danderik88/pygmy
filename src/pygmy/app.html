@@ -1312,7 +1312,7 @@ async function loadPrinterFiles() {
     $("filesallnote").textContent = note || ""; $("filesallnote").hidden = !note;
     // The printer's own list arrives in the background: ask again a few times while it is still being read.
     const reading = !f.offline && (r.reading === true || !!(r.note && r.note.startsWith("Reading the files on")));
-    if (reading && f.polls < 3) { f.polls++; clearTimeout(f.t); f.t = setTimeout(() => { f.busy = false; if (printer === PRINTER && filesOpen()) loadPrinterFiles(); }, 5000); }
+    if (reading && f.polls < 8) { f.polls++; clearTimeout(f.t); f.t = setTimeout(() => { f.busy = false; if (printer === PRINTER && filesOpen()) loadPrinterFiles(); }, 5000); }
     else if (!reading) f.polls = 0;
   } catch (e) { if (printer !== PRINTER || !filesOpen()) return; $("filesallnote").textContent = e.message; $("filesallnote").hidden = false; }
   finally { f.busy = false; }

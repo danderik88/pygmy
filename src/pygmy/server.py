@@ -382,9 +382,10 @@ def tool_printer_files(args):
                   key=lambda f: f["when"], reverse=True)
     keys = ("name", "path", "when", "result", "on_printer", "file_id")
     return as_text({"files": [{k: f[k] for k in keys} for f in (rows[:limit] if limit else rows)], "note": note,
-                    "reading": listing is None and bool(reading)})
+                    "reading": bool(reading)})  # also while a stale listing is served: the app asks again
 
 
+THUMB_V = 2  # bumped when the picked picture changes: older cached pictures are not reused (pruned by THUMB_CAP)
 THUMB_CAP = 20 * 1024 * 1024  # bytes of cached file thumbnails; the oldest go first
 
 
@@ -426,10 +427,11 @@ def _thumb_pick(names):
 def _thumb_from_printer(link, path, pin):
     """(png, how, bytes read) of a printer file, reading only as far as the picture.
 
-    Bambu writes the plate pictures first, then Metadata/plate_N.json of the sliced plate, the 3D model (can be
-    many MB) and the G-code: the read stops at plate_N.json, or at the model when there is a single picture, else
-    at the G-code. Files laid out otherwise are read whole (how says why)."""
-    plate = re.compile(r"Metadata/plate_(\d+)\.(json|gcode)")
+    Bambu writes the plate pictures first, then plate_N.json files (plate_1.json even when another plate is sliced,
+    so they do not say which), the 3D model (can be many MB) and Metadata/plate_N.gcode of the sliced plate: the read
+    stops at the model when there is a single picture, else at the G-code. Files laid out otherwise are read whole
+    (how says why)."""
+    plate = re.compile(r"Metadata/plate_(\d+)\.(gcode)")
     walk = ftps.ZipWalk(keep=lambda n: re.fullmatch(r"Metadata/plate_\d+\.png", n) is not None,
                         stop_at=lambda n: plate.fullmatch(n) is not None or n.startswith("3D/"))
     found = []
@@ -465,11 +467,11 @@ def tool_printer_file_thumb(args):
     if file_id is not None:
         if type(file_id) is not int:
             raise ToolError("No such file")
-        key = f"{alias}\0lib\0{file_id}"
+        key = f"{alias}\0lib\0{file_id}\0{THUMB_V}"
     elif isinstance(path, str) and path.strip() and not any(ord(c) < 32 for c in path):
         listing = (PRINTER_FILES.get(alias) or {}).get("files") or []
         mtime = next((f["when"] for f in listing if f.get("path") == path), 0)
-        key = f"{alias}\0{path}\0{mtime}"
+        key = f"{alias}\0{path}\0{mtime}\0{THUMB_V}"
     else:
         raise ToolError("Say which file: a path or a file_id")
     cache = thumbs_dir() / (hashlib.sha1(key.encode()).hexdigest() + ".b64")
@@ -1753,7 +1755,7 @@ def bambu_preview(alias, job):
         if _job_stem(up[0] if up else file_name) != _job_stem(job):
             continue
         try:
-            return plate_png(library.read(fid), "", any_plate=True)
+            return _thumb_of_3mf(library.read(fid))
         except OSError:
             return None
     return None

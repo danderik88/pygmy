@@ -141,12 +141,15 @@ class PrinterFiles(unittest.TestCase):
         out = self.files()
         self.assertEqual(len(out["files"]), 2)
         self.assertIsNone(out["note"])
+        self.assertIs(out["reading"], True)  # the app asks again until the fresh listing is in
         self.assertEqual(len(self.queue), 1)
         self.files()
         self.assertEqual(len(self.queue), 1)
         self.listing = [entry("new.gcode.3mf", 1)]
         self.run_reads()
-        self.assertEqual([f["name"] for f in self.files()["files"]], ["new.gcode.3mf"])
+        out = self.files()
+        self.assertEqual([f["name"] for f in out["files"]], ["new.gcode.3mf"])
+        self.assertIs(out["reading"], False)
 
     def test_invalidate_refreshes_on_next_call(self):
         self.settled()

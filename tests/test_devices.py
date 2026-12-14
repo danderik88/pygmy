@@ -273,6 +273,8 @@ const R = { id: "a", name: "HA", ip: "192.0.2.5", replaces: null };
         self.assertIn("!filesOpen()", load)  # guard: closed sheet, no fetch
         self.assertIn("printer !== PRINTER", load)  # stale-printer guard
         self.assertIn("if (printer === PRINTER && filesOpen()) loadPrinterFiles()", load)  # re-poll only while open
+        self.assertIn("r.reading === true", load)  # a stale list served while it refreshes is asked for again
+        self.assertIn("f.polls < 8", load)  # up to ~40 s: a P1S read of 144 files takes ~14 s
         self.assertIn('$("filesheet").hidden = true', tick)  # another printer or a started print closes it
 
     def test_files_row_asks_before_preparing_the_plate(self):
