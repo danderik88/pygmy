@@ -898,6 +898,8 @@ def status_dict(args):
         # Only these models report a real chamber temperature; A1/P1 echo a constant 5 and never publish it.
         result["chamber_temp"] = raw.get("chamber_temp")
         result["door"] = "ON" if raw.get("door_open") else "OFF"
+    if DB is not None:
+        result["accessories"], result["room"] = accessories_status(args["printer"])
     result["motion_style"] = "jog" if envelope_name_of(args["printer"]) == "KLIPPER" else "absolute"
     try:  # a Klipper printer that has not answered toolhead yet has no limits: greys Motion, no error
         result["motion"] = envelope_of(args["printer"]) or False  # the app's limits; False greys Motion
@@ -4790,6 +4792,16 @@ class Handler(BaseHTTPRequestHandler):
         why = HA.handle(topic, str(payload))
         return self.reply(400, {"error": why}) if why else self.reply(200, {"ok": True})
 
+    def ha_accessories(self, msg):
+        refused = ha_refusal()
+        if refused:
+            return self.reply(503, {"error": refused})
+        try:
+            ACC.post(msg)
+        except ValueError as err:
+            return self.reply(400, {"error": str(err)})
+        return self.reply(200, {"ok": True})
+
     def stream(self, alias, rest):
         """Camera for Obico and Home Assistant: /stream/<printer>/<token> is MJPEG, .../<token>.jpg one frame.
 
@@ -4895,7 +4907,7 @@ class Handler(BaseHTTPRequestHandler):
         machine = self.machine()
         if machine is None:
             self.close_connection = True
-            return self.reply(401, {"error": "missing or wrong key: pair this device again"} if self.path == "/ha/command" else None)
+            return self.reply(401, {"error": "missing or wrong key: pair this device again"} if self.path in ("/ha/command", "/ha/accessories") else None)
         try:
             length = int(self.headers.get("Content-Length", ""))
         except ValueError:
@@ -4913,6 +4925,8 @@ class Handler(BaseHTTPRequestHandler):
                 print(f"{machine} tools/call {name if name in TOOLS or name in APP_TOOLS else '?'}", file=sys.stderr, flush=True)
         if self.path == "/ha/command":
             return self.ha_command(msg)
+        if self.path == "/ha/accessories":
+            return self.ha_accessories(msg)
         APP_CALL.on = self.headers.get("X-Pygmy-App") == "1"
         REQUEST.host = self.headers.get("Host", "")
         REQUEST.machine = machine
@@ -5192,7 +5206,8 @@ def start_ha():
     HA = HaBridge(None, 1883, cfg["ha_mqtt_user"], cfg["ha_mqtt_password"], list(CFG["printers"]),
                   ha_status, ha_action, names, env.get("PYGMY_HA_LANG", "en"),
                   snapshot=snapshot, profile=profile_of, ams_drying=lambda alias: onboard.ams_drying(model_code(alias)),
-                  shared=ha_shared, ams_store=(_ams_map_load, _ams_map_save) if DB is not None else None)
+                  shared=ha_shared, ams_store=(_ams_map_load, _ams_map_save) if DB is not None else None,
+                  accessories=lambda alias: [a for a in accessories_load() if a["printer"] == alias])
     HA.start()
     why = on_ha_mode(ha_mode(), wait=0)
     if why:
@@ -5580,11 +5595,18 @@ def tool_remove_printer(args):
         drop_link(alias)
         go2rtc.remove_stream(alias)
         CFG.get("printers", {}).pop(alias, None)
+        if HA is not None:  # before the accessories go, so their sensors are cleared too
+            HA.remove_alias(alias)
+        gone = [a for a in accessories_load() if a["printer"] == alias]
+        if gone:
+            accessories_save([a for a in accessories_load() if a["printer"] != alias])
+            with ACC.lock:
+                for a in gone:
+                    ACC.states.pop(a["entity_id"], None)
+                    ACC.errors.pop(a["id"], None)
         for f in fingerprint_dir().glob(f"{alias}*"):
             if f.name in (alias, f"{alias}-cam", f"{alias}-ftp"):
                 f.unlink()
-        if HA is not None:
-            HA.remove_alias(alias)
     print(f"{alias}: tolta dall'app", file=sys.stderr)
     return as_text({"ok": True})
 
@@ -5624,6 +5646,319 @@ def tool_camera_urls(args):
     return as_text({"rtsp": rtsp, "kind": onboard.camera_kind(model_code(alias))})
 
 
+KINDS = {"heater": ("climate", "controller"), "fan": ("fan",), "light": ("light",), "switch": ("switch",)}
+ACC_NEED_INTEGRATION = "Accessories need the Home Assistant integration: set Home Assistant to Integration in Settings"
+ACC_NOT_CONNECTED = "Home Assistant isn't connected: pair it in Settings"
+ACC_SEEN_S, ACC_COMMAND_S, ACC_LIST_S = 15, 30, 60  # integration poll freshness, command pickup, picker answer age
+ACC_PRESETS = (40, 50, 60)
+
+
+class AccessoryLink:
+    """In-memory side of the accessories: what the integration last reported and what the app asked it to do."""
+
+    def __init__(self, clock=time.time):
+        self.clock = clock
+        self.lock = threading.RLock()
+        self.states = {}      # entity_id -> state dict, or None when Home Assistant no longer has it
+        self.entities = {}    # domain -> (time, [{"entity_id", "name"[, "device_id"]}]) for the picker
+        self.want = set()     # domains the picker waits for
+        self.queue = []       # (time, command) not yet delivered
+        self.sent = {}        # command id -> (time, command) delivered, no result yet
+        self.errors = {}      # accessory id -> last command refusal
+        self.seen = None      # time of the last snapshot poll
+        self.unit = "°C"
+
+    def post(self, body):
+        """Take one POST /ha/accessories body; raise ValueError saying what is wrong with it."""
+        if not isinstance(body, dict):
+            raise ValueError("body must be a JSON object")
+        states, entities, results = body.get("states") or {}, body.get("entities") or {}, body.get("results") or []
+        if not isinstance(states, dict) or not all(v is None or isinstance(v, dict) for v in states.values()):
+            raise ValueError("states must map entity ids to objects or null")
+        if not isinstance(entities, dict) or not all(
+                isinstance(v, list) and all(isinstance(e, dict) and isinstance(e.get("entity_id"), str) for e in v)
+                for v in entities.values()):
+            raise ValueError("entities must map domains to lists of {entity_id, name}")
+        if not isinstance(results, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in results):
+            raise ValueError("results must be a list of {id, error}")
+        with self.lock:
+            now = self.clock()
+            if isinstance(body.get("unit"), str):
+                self.unit = body["unit"]
+            self.states.update(states)
+            for domain, items in entities.items():
+                self.entities[domain] = (now, items)
+                self.want.discard(domain)
+            by_entity = {a["entity_id"]: a["id"] for a in accessories_load()}
+            for res in results:
+                cmd = self.sent.pop(res["id"], (0, {}))[1]
+                if res.get("error") and cmd.get("entity_id") in by_entity:
+                    self.errors[by_entity[cmd["entity_id"]]] = f"Home Assistant refused: {res['error']}"
+
+    def expire(self):
+        """Commands nobody picked up or answered within 30 s become that accessory's error."""
+        with self.lock:
+            now = self.clock()
+            late = [cmd for t, cmd in self.queue if now - t > ACC_COMMAND_S]
+            late += [cmd for t, cmd in self.sent.values() if now - t > ACC_COMMAND_S]
+            if not late:
+                return
+            self.queue = [(t, c) for t, c in self.queue if now - t <= ACC_COMMAND_S]
+            self.sent = {k: v for k, v in self.sent.items() if now - v[0] <= ACC_COMMAND_S}
+            by_entity = {a["entity_id"]: a["id"] for a in accessories_load()}
+            for cmd in late:
+                if cmd["entity_id"] in by_entity:
+                    self.errors[by_entity[cmd["entity_id"]]] = (
+                        f"Home Assistant didn't pick up the command in {ACC_COMMAND_S} s: nothing was resent")
+
+
+ACC = AccessoryLink()
+
+
+def accessories_load():
+    try:
+        row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='accessories'").fetchone()
+        items = json.loads(row[0]) if row else []
+    except (AttributeError, sqlite3.Error, ValueError):
+        return []
+    return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
+
+
+def accessories_save(items):
+    with DB:
+        DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', 'accessories', ?)", (json.dumps(items),))
+
+
+def accessories_down():
+    """The `accessories` key of a snapshot reply: what to watch, what the picker waits for, commands to run; or None."""
+    with ACC.lock:
+        ACC.seen = ACC.clock()
+        ACC.expire()
+        items = accessories_load()
+        out = {}
+        watch = [a["entity_id"] for a in items if not a.get("device_id")]
+        controllers = [{"entity_id": a["entity_id"], "device_id": a["device_id"]} for a in items if a.get("device_id")]
+        for key, value in (("watch", watch), ("controllers", controllers), ("list", sorted(ACC.want))):
+            if value:
+                out[key] = value
+        if ACC.queue:
+            out["commands"] = [cmd for _t, cmd in ACC.queue]
+            for t, cmd in ACC.queue:
+                ACC.sent[cmd["id"]] = (ACC.clock(), cmd)
+            ACC.queue = []
+        return out or None
+
+
+def heater_view(state):
+    """One normalized {current, target, min, max, presets, heating} from a climate state or a controller's heater block."""
+    state = state or {}
+    block = state.get("heater")
+    if block is not None:
+        view = {"current": block.get("temp"), "target": block.get("target"), "min": block.get("min"),
+                "max": block.get("max"), "heating": bool(block.get("heating"))}
+        names = [p for p in block.get("presets") or [] if isinstance(p, str)]
+    else:
+        attrs = state.get("attributes") or {}
+        view = {"current": attrs.get("current_temperature"), "target": attrs.get("temperature"),
+                "min": attrs.get("min_temp"), "max": attrs.get("max_temp"),
+                "heating": state.get("state") not in (None, "off", "unavailable", "unknown")}
+        names = []
+    low, high = view["min"], view["max"]
+    clamped = [min(max(p, low if low is not None else p), high if high is not None else p) for p in ACC_PRESETS]
+    view["presets"] = names or list(dict.fromkeys(clamped))
+    return view
+
+
+def accessory_link_reason():
+    """Why accessories cannot talk to Home Assistant right now (mode, or no integration poll for 15 s), or None."""
+    if ha_mode() != "integration":
+        return ACC_NEED_INTEGRATION
+    with ACC.lock:
+        if ACC.seen is None or ACC.clock() - ACC.seen > ACC_SEEN_S:
+            return ACC_NOT_CONNECTED
+    return None
+
+
+def accessory_reason(acc):
+    """Why this accessory cannot be used right now, or None."""
+    down = accessory_link_reason()
+    if down:
+        return down
+    with ACC.lock:
+        if acc["entity_id"] in ACC.states:
+            state = ACC.states[acc["entity_id"]]
+            if state is None:
+                return f"{acc['name']} is no longer in Home Assistant"
+            if state.get("state") == "unavailable":
+                return f"{acc['name']} is unavailable in Home Assistant"
+        else:
+            return "Waiting for Home Assistant: update the Pygmy integration to 0.2.6 if this stays"
+    return None
+
+
+def accessory_view(acc):
+    ACC.expire()
+    with ACC.lock:
+        state = ACC.states.get(acc["entity_id"])
+        error = ACC.errors.get(acc["id"])
+        unit = ACC.unit
+    attrs = (state or {}).get("attributes") or {}
+    view = {"id": acc["id"], "kind": acc["kind"], "name": acc["name"], "entity_id": acc["entity_id"],
+            "state": (state or {}).get("state"), "text": "", "current": None, "target": None, "min": None, "max": None,
+            "presets": [], "speed": None, "can_speed": False, "reason": accessory_reason(acc), "error": error}
+    if not state:
+        return view
+    if state.get("state") == "unavailable":
+        view["text"] = "Unavailable"
+    elif acc["kind"] == "heater":
+        heater = heater_view(state)
+        view.update({k: heater[k] for k in ("current", "target", "min", "max", "presets")})
+        if heater["heating"]:
+            view["text"] = f"Heating to {heater['target']:g} {unit}" if heater["target"] is not None else "On"
+        else:
+            view["text"] = "Off"
+    else:
+        view["text"] = "On" if state.get("state") == "on" else "Off"
+        if acc["kind"] == "fan":
+            view["speed"] = attrs.get("percentage")
+            view["can_speed"] = bool((attrs.get("supported_features") or 0) & 1)
+    return view
+
+
+def _acc_find(acc_id):
+    for acc in accessories_load():
+        if acc["id"] == acc_id:
+            return acc
+    raise ToolError("No such accessory")
+
+
+def tool_accessory_entities(args):
+    """The Home Assistant entities a picker can offer for a kind; {"waiting": true} until the integration answers."""
+    kind = args.get("kind")
+    if kind not in KINDS:
+        raise ToolError("kind must be one of: " + ", ".join(KINDS))
+    down = accessory_link_reason()
+    if down:
+        raise ToolError(down)
+    domains = KINDS[kind]
+    with ACC.lock:
+        now = ACC.clock()
+        stale = [d for d in domains if d not in ACC.entities or now - ACC.entities[d][0] > ACC_LIST_S]
+        if stale:
+            ACC.want.update(stale)
+            return as_text({"waiting": True})
+        found = [e for d in domains for e in ACC.entities[d][1]]
+    if not found:
+        raise ToolError(f"Home Assistant has no {kind} entities ({', '.join(d + '.*' for d in domains if d != 'controller')})")
+    return as_text({"entities": found})
+
+
+def tool_accessory_add(args):
+    kind, entity = args.get("kind"), args.get("entity_id")
+    if kind not in KINDS:
+        raise ToolError("kind must be one of: " + ", ".join(KINDS))
+    if not isinstance(entity, str) or "." not in entity:
+        raise ToolError("entity_id must be a Home Assistant entity id like fan.lab")
+    if args.get("room") is True:
+        owner = "room"
+        if kind == "heater":
+            raise ToolError("A chamber heater belongs to one printer, not the room: add it from that printer's Options")
+    else:
+        printer_id(args)
+        owner = args["printer"]
+    domain, device_id, name = entity.split(".")[0], None, None
+    with ACC.lock:
+        for dom, (_t, items) in ACC.entities.items():
+            for item in items:
+                if item.get("entity_id") == entity and dom in KINDS[kind]:
+                    name = item.get("name")
+                    device_id = item.get("device_id") if dom == "controller" else None
+                    if dom == "controller" and not device_id:
+                        raise ToolError(f"{entity} has no device in Home Assistant")
+    if domain not in KINDS[kind] and not device_id:
+        raise ToolError(f"{entity} is not a {'/'.join(d for d in KINDS[kind] if d != 'controller')} entity"
+                        + (": pick the controller device from the list" if kind == "heater" else ""))
+    items = accessories_load()
+    for item in items:
+        if item["entity_id"] == entity:
+            raise ToolError(f"{entity} is already an accessory of {item['printer']}")
+    given = args.get("name")
+    name = given.strip() if isinstance(given, str) and given.strip() else (name or entity)
+    acc = {"id": secrets.token_hex(3), "printer": owner, "kind": kind, "entity_id": entity, "device_id": device_id, "name": name}
+    accessories_save(items + [acc])
+    if owner != "room" and HA is not None:
+        HA.refresh_discovery(owner)
+    return as_text(accessory_view(acc))
+
+
+def tool_accessory_rename(args):
+    name = args.get("name")
+    if not isinstance(name, str) or not name.strip():
+        raise ToolError("name must not be empty")
+    acc = _acc_find(args.get("id"))
+    accessories_save([{**a, "name": name.strip()} if a["id"] == acc["id"] else a for a in accessories_load()])
+    if acc["printer"] != "room" and HA is not None:
+        HA.refresh_discovery(acc["printer"])
+    return as_text({"ok": True})
+
+
+def tool_accessory_remove(args):
+    acc = _acc_find(args.get("id"))
+    accessories_save([a for a in accessories_load() if a["id"] != acc["id"]])
+    with ACC.lock:
+        ACC.states.pop(acc["entity_id"], None)
+        ACC.errors.pop(acc["id"], None)
+    if acc["printer"] != "room" and HA is not None:
+        HA.drop_accessory(acc["printer"], acc["id"])
+    return as_text({"ok": True})
+
+
+ACC_ACTIONS = {"heater": ("heat", "off", "preset"), "fan": ("on", "off", "speed"), "light": ("on", "off"), "switch": ("on", "off")}
+
+
+def tool_accessory_command(args):
+    acc = _acc_find(args.get("id"))
+    action, value = args.get("action"), args.get("value")
+    down = accessory_link_reason()
+    if down:
+        raise ToolError(down)
+    if action not in ACC_ACTIONS[acc["kind"]]:
+        raise ToolError(f"{acc['name']} takes: {', '.join(ACC_ACTIONS[acc['kind']])}")
+    if action in ("heat", "speed"):
+        if type(value) not in (int, float):
+            raise ToolError(f"{action} needs a number")
+    if action == "heat":
+        with ACC.lock:
+            view = heater_view(ACC.states.get(acc["entity_id"]))
+        low, high = view["min"], view["max"]
+        if (low is not None and value < low) or (high is not None and value > high):
+            raise ToolError(f"{acc['name']} takes {low:g}–{high:g} {ACC.unit}" if None not in (low, high)
+                            else f"{acc['name']} cannot heat to {value:g} {ACC.unit}")
+    if action == "speed" and not 0 <= value <= 100:
+        raise ToolError(f"{acc['name']} takes a speed of 0–100")
+    if action == "preset":
+        if not acc.get("device_id"):
+            raise ToolError(f"{acc['name']} has no presets")
+        with ACC.lock:
+            names = heater_view(ACC.states.get(acc["entity_id"]))["presets"]
+        if value not in names:
+            raise ToolError(f"{acc['name']} has no preset {value}: " + ", ".join(map(str, names)))
+    cmd = {"id": secrets.token_hex(3), "entity_id": acc["entity_id"], "action": action}
+    if action in ("heat", "speed", "preset"):
+        cmd["value"] = value
+    with ACC.lock:
+        ACC.errors.pop(acc["id"], None)
+        ACC.queue.append((ACC.clock(), cmd))
+    return as_text({"ok": True, "id": cmd["id"]})
+
+
+def accessories_status(alias):
+    """This printer's accessories and the room devices, for status."""
+    items = accessories_load()
+    return ([accessory_view(a) for a in items if a["printer"] == alias],
+            [accessory_view(a) for a in items if a["printer"] == "room"])
+
+
 def ha_snapshot(since):
     """The HA topic store for the integration: everything (since < 0) or what changed after `since`."""
     configs, states = {}, {}
@@ -5659,7 +5994,11 @@ def ha_snapshot(since):
             continue
         if rtsp:
             live[alias] = {"stream_source": rtsp, "name": HA.names.get(alias) or alias}
-    return {"epoch": HA.epoch, "seq": seq, "instance": instance_id(), "configs": configs, "states": states, "live": live}
+    result = {"epoch": HA.epoch, "seq": seq, "instance": instance_id(), "configs": configs, "states": states, "live": live}
+    down = accessories_down()
+    if down:
+        result["accessories"] = down
+    return result
 
 
 def tool_camera_webrtc(args):
@@ -5700,6 +6039,11 @@ APP_TOOLS = {
     "remove_printer": (tool_remove_printer, "", {}, True),
     "set_expert": (tool_set_expert, "", {}, True),
     "set_ha_share": (tool_set_ha_share, "", {}, True),
+    "accessory_entities": (tool_accessory_entities, "", {"required": []}, True),
+    "accessory_add": (tool_accessory_add, "", {"required": []}, True),
+    "accessory_rename": (tool_accessory_rename, "", {"required": []}, True),
+    "accessory_remove": (tool_accessory_remove, "", {"required": []}, True),
+    "accessory_command": (tool_accessory_command, "", {"required": []}, True),
     "camera_urls": (tool_camera_urls, "", {}, True),
     "camera_webrtc": (tool_camera_webrtc, "", {}, True),
     "ams_dry": (tool_ams_dry, "", {}, True),

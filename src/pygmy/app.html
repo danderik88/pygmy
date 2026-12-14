@@ -290,6 +290,13 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <button class="tile" id="optbtn"><span class="t">Options</span><span class="val" id="optv">–</span><span class="optdots" id="optdots"></span></button>
     <button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>
   </div>
+  <div class="grid" id="acctiles" style="margin-top: 12px" hidden></div>
+  <div id="roomrow" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px" hidden></div>
+  <div class="sheet" id="accsheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3 id="acctitle"></h3>
+    <div id="accbody" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" id="accdone">Done</button>
+  </div></div>
   <div class="sheet" id="filesheet" hidden><div style="max-height: 92vh; overflow: auto">
     <div style="position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--panel); padding: 4px 0 10px">
       <h3 id="filestitle">Files</h3><button class="btn" id="filesdone" style="flex: none">Done</button></div>
@@ -2975,6 +2982,7 @@ function paintExtra(s) {
   $("optv").innerHTML = opts.length ? `${on}<small> of ${opts.length} on</small>` : "–";
   $("optdots").innerHTML = opts.map(o => `<i class="${o[1] ? "on" : ""}"></i>`).join("");
   if (!$("fans").hidden) paintFans();
+  paintAccTiles();
   // The status poll repaints Options every 2 s: never while someone is typing in one of its fields.
   if ((!$("opts").hidden || !$("sets").hidden) && !typingInOpts()) paintOpts();
 }
@@ -2998,6 +3006,117 @@ function paintFans() {
     r.onchange = () => (delete r.dataset.drag, fanWant[r.dataset.fan] = { v: Number(r.value), until: Date.now() + 20000 }, act(() => rpc("set_fan", { fan: r.dataset.fan, percent: Number(r.value), idempotency_key: key() }), `Fan ${r.value} %`));
   }
 }
+// ---- Accessories: heater, fan, light and switch relayed through Home Assistant (printer's own, or room devices).
+const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch" };
+const ACC_KINDS_ROOM = ["fan", "light", "switch"];
+const accAdd = { owner: null, kind: null, list: null, reason: "", token: 0 };  // the picker open in Options or Settings
+const accOwned = owner => ((owner === "room" ? extra.room : extra.accessories) || []);
+function accOptions(owner) {
+  const items = accOwned(owner), kinds = owner === "room" ? ACC_KINDS_ROOM : Object.keys(ACC_KINDS);
+  let h = items.map(a => `<div class="row"><span>${esc(a.name)} <small class="note">· ${ACC_KINDS[a.kind] || esc(a.kind)}</small></span>`
+    + `<span style="display: flex; gap: 8px"><button class="btn" data-acc="rename" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Rename</button>`
+    + `<button class="btn" data-acc="remove" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Remove</button></span></div>`
+    + (a.reason ? `<p class="note bad">${esc(a.reason)}</p>` : "")).join("");
+  if (!items.length && accAdd.owner !== owner) h += owner === "room" ? "<p class=\"note\">Home Assistant fans, lights and switches shared by the whole room.</p>"
+    : "<p class=\"note\">Chamber heater, fan, light or switch from Home Assistant, shown on this printer's page.</p>";
+  if (accAdd.owner !== owner) return h + `<div class="row"><button class="btn" data-acc="add" data-owner="${owner}">+ Add</button></div>`;
+  if (!accAdd.kind) return h + `<p class="note">What kind of accessory?</p><div class="opts">` + kinds.map(k => `<button class="btn" data-acc="kind" data-kind="${k}">${ACC_KINDS[k]}</button>`).join("")
+    + `</div><div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
+  const list = accAdd.list;
+  return h + `<p class="note">${ACC_KINDS[accAdd.kind]}: pick one from Home Assistant</p>`
+    + (accAdd.reason ? `<p class="note bad">${esc(accAdd.reason)}</p>`
+      : !list ? `<p class="note"><i style="display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite"></i>Asking Home Assistant…</p>`
+      : `<div style="display: flex; flex-direction: column; gap: 8px">` + list.map(e => `<button class="btn" data-acc="pick" data-entity="${esc(e.entity_id)}" data-name="${esc(e.name || "")}">${esc(e.name || e.entity_id)} <small class="note">${esc(e.entity_id)}</small></button>`).join("") + `</div>`)
+    + `<div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
+}
+// The integration answers on its next poll: ask again every 2 s, 15 s at most, then say so.
+async function accLoad(owner, kind) {
+  const mine = ++accAdd.token;
+  for (let i = 0; i < 8 && mine === accAdd.token; i++) {
+    try {
+      const r = await rpc("accessory_entities", { kind }, false);
+      if (mine !== accAdd.token) return;
+      if (!r.waiting) { accAdd.list = r.entities || []; return paintOpts(); }
+    } catch (e) { if (mine === accAdd.token) { accAdd.reason = e.message; paintOpts(); } return; }
+    await new Promise(r => setTimeout(r, 2000));
+  }
+  if (mine === accAdd.token) { accAdd.reason = "Home Assistant did not send its " + ACC_KINDS[kind].toLowerCase() + " list within 15 s: check that the integration is connected in Settings"; paintOpts(); }
+}
+function accClick(b) {
+  const d = b.dataset.acc;
+  if (d === "add") { Object.assign(accAdd, { owner: b.dataset.owner, kind: null, list: null, reason: "" }); accAdd.token++; return paintOpts(); }
+  if (d === "cancel") { accAdd.owner = null; accAdd.token++; return paintOpts(); }
+  if (d === "kind") { Object.assign(accAdd, { kind: b.dataset.kind, list: null, reason: "" }); paintOpts(); return accLoad(accAdd.owner, b.dataset.kind); }
+  if (d === "pick") {
+    const owner = accAdd.owner, args = { kind: accAdd.kind, entity_id: b.dataset.entity, name: b.dataset.name || undefined };
+    if (owner === "room") args.room = true;
+    accAdd.owner = null; accAdd.token++;
+    return act(async () => { await rpc("accessory_add", args, false); }, "Accessory added");
+  }
+  if (d === "rename") {
+    const name = prompt("New name", b.dataset.name);
+    if (name && name.trim()) act(() => rpc("accessory_rename", { id: b.dataset.id, name: name.trim() }, false), "Renamed");
+    return;
+  }
+  if (d === "remove" && confirm(`Remove ${b.dataset.name}? The device stays in Home Assistant.`))
+    act(() => rpc("accessory_remove", { id: b.dataset.id }, false), "Accessory removed");
+}
+let accOpen = null;  // id of the accessory whose sheet is open
+const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", value === undefined ? { id, action } : { id, action, value }, false), ok);
+function paintAccTiles() {
+  const items = extra.accessories || [], room = extra.room || [];
+  $("acctiles").hidden = !items.length;
+  $("acctiles").innerHTML = items.map(a => `<button class="tile" data-accid="${esc(a.id)}"><span class="t">${esc(a.name)}</span>`
+    + `<span class="val">${esc(a.text || "–")}</span>`
+    + (a.current != null ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
+    + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
+  for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
+  $("roomrow").hidden = !room.length;
+  $("roomrow").innerHTML = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
+    `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
+    + `<button class="sw ${a.state === "on" ? "on" : ""}" data-roomid="${esc(a.id)}" data-on="${a.state === "on"}"></button></div>`).join("") : "";
+  for (const b of $("roomrow").querySelectorAll("[data-roomid]")) b.onclick = () => accSend(b.dataset.roomid, b.dataset.on === "true" ? "off" : "on");
+  if (!$("accsheet").hidden) paintAccSheet(false);
+}
+function paintAccSheet(force) {
+  const a = (extra.accessories || []).find(x => x.id === accOpen);
+  if (!a) { $("accsheet").hidden = true; return; }
+  // A repaint must not wipe the number being typed or a slider being dragged.
+  if (!force && ($("accbody").contains(document.activeElement) && document.activeElement.tagName === "INPUT" || $("accbody").querySelector("[data-drag]"))) return;
+  $("acctitle").textContent = a.name;
+  const note = a.reason || a.error ? `<p class="note bad">${esc(a.reason || a.error)}</p>` : "";
+  if (a.kind === "heater") {
+    const lo = a.min, hi = a.max, clamp = v => Math.min(hi ?? v, Math.max(lo ?? v, v));
+    const presets = (a.presets && a.presets.length ? a.presets : [40, 50, 60]).map(p => typeof p === "number" ? clamp(p) : p);
+    const start = a.target != null ? a.target : presets.find(p => typeof p === "number") ?? 40;
+    $("accbody").innerHTML = `<p>${esc(a.text || "")}${a.current != null ? ` · ${Math.round(a.current * 10) / 10} °C now` : ""}</p>${note}`
+      + `<div class="opts">` + presets.map(p => `<button class="btn" data-preset="${esc(p)}" data-num="${typeof p === "number"}">${typeof p === "number" ? p + " °C" : esc(p)}</button>`).join("") + `</div>`
+      + `<div class="acts"><input id="accval" type="number" inputmode="decimal"${lo != null ? ` min="${lo}"` : ""}${hi != null ? ` max="${hi}"` : ""} value="${start}">`
+      + `<button class="btn primary" id="accheat">Heat to ${start} °C</button></div><button class="btn stop" id="accstop">Stop</button>`;
+    const val = $("accval"), heat = $("accheat");
+    val.oninput = () => heat.textContent = `Heat to ${val.value || "…"} °C`;
+    heat.onclick = () => { const v = Number(val.value); if (val.value === "" || Number.isNaN(v)) return toast("Type a temperature in °C"); accSend(a.id, "heat", v, `Heating to ${v} °C`); };
+    $("accstop").onclick = () => accSend(a.id, "off", undefined, "Stopped");
+    for (const b of $("accbody").querySelectorAll("[data-preset]")) b.onclick = () => {
+      // The server sends a controller's presets as names (strings, even "50") and a climate's as numbers (inside min/max).
+      const p = b.dataset.preset;
+      if (b.dataset.num === "true") accSend(a.id, "heat", Number(p), `Heating to ${p} °C`); else accSend(a.id, "preset", p, p);
+    };
+    return;
+  }
+  const on = a.state === "on";
+  $("accbody").innerHTML = `<div class="row"><span>${esc(a.text || "–")}</span><button class="sw ${on ? "on" : ""}" id="accsw"></button></div>${note}`
+    + (a.kind === "fan" && a.can_speed ? `<div class="row"><span style="width: 70px">Speed</span><input type="range" min="0" max="100" step="10" value="${a.speed || 0}" id="accspeed"><b style="width: 48px; text-align: right">${a.speed ?? "–"} %</b></div>` : "");
+  $("accsw").onclick = () => accSend(a.id, on ? "off" : "on");
+  const r = $("accspeed");
+  if (r) {
+    r.onpointerdown = () => r.dataset.drag = "1";
+    r.onpointerup = r.onpointercancel = () => setTimeout(() => delete r.dataset.drag, 300);
+    r.oninput = () => { r.dataset.drag = "1"; r.nextElementSibling.textContent = r.value + " %"; };
+    r.onchange = () => { delete r.dataset.drag; accSend(a.id, "speed", Number(r.value), `Speed ${r.value} %`); };
+  }
+}
+$("accdone").onclick = () => { $("accsheet").hidden = true; accOpen = null; };
 function copyText(text) {
   const done = () => toast("Copied");
   if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text).then(done, () => toast(text));
@@ -3155,6 +3274,7 @@ function paintOpts() {
     + sec("hashare", "Home Assistant", info && info.ha_share === false ? "not shared" : "shared",
       `<div class="row"><span>Share with Home Assistant</span><button class="sw ${info && info.ha_share === false ? "" : "on"}" data-k="__ha_share" data-v="${!(info && info.ha_share === false)}"></button></div>`
       + `<p class="note">Off: this printer, its AMS and its cameras leave Home Assistant, and Home Assistant cannot control it.</p>`)
+    + sec("acc", "Accessories", String(accOwned("acc").length), accOptions("acc"))
     // jog-capable (Klipper) printers don't need Expert mode; hide the whole Advanced section there
     + (jogFree ? "" : sec("adv", "Advanced", expert ? "Expert mode on" : "",
       `<div class="row"><span>Expert mode</span>${info && info.tested === false ? `<span class="note">Not tested on this model yet</span>` : ""}`
@@ -3165,6 +3285,7 @@ function paintOpts() {
           + `<div class="row"><button class="btn primary" data-d="secure">Switch</button></div>`)
       : "")
     + sec("devs", "Devices", devs ? String(devs.filter(d => !d.builtin).length) : "", devOptions())
+    + sec("room", "Room", String(accOwned("room").length), accOptions("room"))
     + sec("ha", "Home Assistant", "", camOptions())
     + sec("orca", "Orca Cloud", cloudStatus ? (cloudStatus.logged_in ? "signed in" : "not signed in") : "",
         `<div class="row"><span>OrcaSlicer filaments and print profiles</span><button class="btn" data-orca-sheet>Open</button></div>`)
@@ -3176,6 +3297,7 @@ function paintOpts() {
   for (const b of optAll("[data-copy]")) b.onclick = () => copyText(b.dataset.copy);
   for (const b of optAll("[data-n]")) b.onclick = () => notifClick(b);
   for (const b of optAll("[data-d]")) b.onclick = () => devClick(b);
+  for (const b of optAll("[data-acc]")) b.onclick = () => accClick(b);
   for (const b of optAll("[data-orca-sheet]")) b.onclick = () => { $("orcasheet").hidden = false; paintCloud(); };
   for (const s of optAll("[data-flow]")) s.onchange = () => {
     const mode = s.value;

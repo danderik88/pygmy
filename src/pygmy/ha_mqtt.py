@@ -207,6 +207,9 @@ def flat_state(status):
     flat["spaghetti_score"] = (status.get("spaghetti") or {}).get("score")
     flat["spaghetti_paused"] = (status.get("spaghetti") or {}).get("paused")
     flat["options"] = dict(status.get("options") or {})
+    flat["accessories"] = {a["id"]: {"state": a.get("state"), "entity_id": a.get("entity_id"),
+                                     "current_temperature": a.get("current"), "temperature": a.get("target")}
+                           for a in status.get("accessories") or [] if a.get("id")}
     for key, names in (("queue", status.get("queue_files") or []), ("ready", status.get("ready_files") or [])):
         flat[f"{key}_count"], flat[f"{key}_items"] = len(names), list(names[:20])
     flat["requests_pending"] = status.get("requests_pending") or 0
@@ -341,12 +344,13 @@ def events(prev, cur, lang="en", minutes=None):
     return out
 
 
-def discovery(alias, name=None, slots=(), units=(), profile=None, lights=()):
+def discovery(alias, name=None, slots=(), units=(), profile=None, lights=(), accessories=()):
     """(topic, config) pairs, published retained so HA rebuilds the entities after a restart.
 
     slots/units come from the AMS this printer reports right now (e.g. "A1", "A").
     profile is what this printer really has ({"fans": [...], "options": [...]}); None means try everything.
     lights: one entity per light when there is more than one, else the single Light entity.
+    accessories: this printer's accessories ({"id", "name"}), one sensor each on the printer's device.
     Entity ids are pygmy_<alias>_*.
     """
     printer_name = name or alias.upper()
@@ -455,6 +459,12 @@ def discovery(alias, name=None, slots=(), units=(), profile=None, lights=()):
                     "entity_category": "diagnostic",
                     "value_template": f"{{{{ value_json.diag.{obj} }}}}"}))
     out.append(("camera", "last_photo", {"name": "Last print", "topic": f"pygmy/{alias}/photo"}))
+    for acc in accessories:
+        out.append(("sensor", f"acc_{acc['id']}", {
+            "name": acc["name"], "state_topic": state,
+            "value_template": f"{{{{ ((value_json.accessories or {{}}).get('{acc['id']}') or {{}}).get('state') or 'unknown' }}}}",
+            "json_attributes_topic": state,
+            "json_attributes_template": f"{{{{ ((value_json.accessories or {{}}).get('{acc['id']}') or {{}}) | tojson }}}}"}))
     # The select carries the speed sensor's state plus control; HA still needs a distinct unique_id.
     unique = {"select/speed": "speed_select"}
     return [(f"{DISCOVERY}/{c}/pygmy_{alias}/{obj}/config",
@@ -605,7 +615,7 @@ def parse_command(topic, payload, aliases):
 
 class HaBridge:
     def __init__(self, host, port, user, password, aliases, read_status, run_action, names=None, lang="en",
-                 snapshot=None, profile=None, ams_drying=None, shared=None, ams_store=None):
+                 snapshot=None, profile=None, ams_drying=None, shared=None, ams_store=None, accessories=None):
         self.names = names or {}
         self.host, self.port, self.user, self.password = host, port, user, password
         self.aliases = tuple(aliases)
@@ -615,6 +625,7 @@ class HaBridge:
         self.profile = profile  # alias -> what the printer has, or None for the full set
         self.shared = shared  # alias -> Home Assistant may see it; None shares every printer
         self.can_dry = ams_drying  # alias -> the model can start AMS drying; None keeps the full set
+        self.accessories = accessories  # alias -> [{"id", "name"}] of the printer's accessories; None = none
         self.client = None
         self.reason = None  # why the last MQTT connect failed
         self._up = threading.Event()
@@ -755,6 +766,13 @@ class HaBridge:
     def _shared(self, alias):
         return self.shared(alias) if self.shared else True
 
+    def _accessories(self, alias):
+        return list(self.accessories(alias)) if self.accessories else []
+
+    def drop_accessory(self, alias, acc_id):
+        """An accessory was removed: Home Assistant drops its sensor."""
+        self.put(f"{DISCOVERY}/sensor/pygmy_{alias}/acc_{acc_id}/config", "", retain=True)
+
     def _printer_name(self, alias):
         return self.names.get(alias) or alias.upper()
 
@@ -786,7 +804,7 @@ class HaBridge:
         lights = self.lights.get(alias, ())
         put = functools.partial(self.put, send=send)
         for topic, config in discovery(alias, self.names.get(alias), slots, units, profile=self._profile(alias),
-                                       lights=lights):
+                                       lights=lights, accessories=self._accessories(alias)):
             put(topic, json.dumps(config), retain=True)
         if len(lights) > 1:  # per-light entities replace the single Light one
             put(light_config_topic(alias), "", retain=True)
@@ -826,7 +844,8 @@ class HaBridge:
         self.stored.pop(alias, None)
         slots, units, _, _ = self.layout.pop(alias, ((), (), (), ()))
         lights = self.lights.pop(alias, ())
-        for topic, _ in discovery(alias, self.names.get(alias), slots, units, profile=self._profile(alias)):
+        for topic, _ in discovery(alias, self.names.get(alias), slots, units, profile=self._profile(alias),
+                                       accessories=self._accessories(alias)):
             self.put(topic, "", retain=True)
         self.put(light_config_topic(alias), "", retain=True)
         for l in lights:
