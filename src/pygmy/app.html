@@ -581,7 +581,18 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <label class="fld">Temperature<select id="drytemp"></select></label>
   <label class="fld">Hours<select id="dryhours"></select></label>
   <button class="btn primary" id="drygo">Start drying</button>
+  <p class="note" id="drywhy" hidden></p>
   <button class="btn" id="dryclose">Cancel</button>
+</div></div>
+
+<div class="sheet" id="drysheet" hidden><div style="max-height: 92vh; overflow: auto">
+  <h3 id="dstitle">Dry</h3>
+  <div class="opts" id="dspre"></div>
+  <p class="note" id="dshint"></p>
+  <label class="fld">Temperature (°C)<input id="dstemp" type="number" inputmode="decimal"></label>
+  <label class="fld" id="dshwrap">Hours<input id="dshours" type="number" inputmode="decimal"></label>
+  <button class="btn primary" id="dsgo">Start drying</button>
+  <button class="btn" id="dsclose">Cancel</button>
 </div></div>
 
 <div class="sheet" id="orcasheet" hidden><div style="max-height: 92vh; overflow: auto">
@@ -3007,18 +3018,23 @@ function paintFans() {
   }
 }
 // ---- Accessories: heater, fan, light and switch relayed through Home Assistant (printer's own, or room devices).
-const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch" };
+const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch", dryer: "Filament dryer" };
 const ACC_KINDS_ROOM = ["fan", "light", "switch"];
-const accAdd = { owner: null, kind: null, list: null, reason: "", token: 0 };  // the picker open in Options or Settings
+const accAdd = { owner: null, kind: null, list: null, reason: "", token: 0, feed: null, link: null };  // the picker open in Options or Settings; feed: dryer just picked; link: dryer whose AMS is being changed
+const feedChooser = title => `<p class="note">${title}</p><div class="opts">` + (((last || {}).ams_units) || []).map(u => `<button class="btn" data-acc="feed" data-ams="${esc(u.unit)}">AMS ${esc(u.unit)}</button>`).join("")
+  + `<button class="btn" data-acc="feed" data-ams="">None</button></div><div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
 const accOwned = owner => ((owner === "room" ? extra.room : extra.accessories) || []);
 function accOptions(owner) {
   const items = accOwned(owner), kinds = owner === "room" ? ACC_KINDS_ROOM : Object.keys(ACC_KINDS);
-  let h = items.map(a => `<div class="row"><span>${esc(a.name)} <small class="note">· ${ACC_KINDS[a.kind] || esc(a.kind)}</small></span>`
+  let h = items.map(a => `<div class="row"><span>${esc(a.name)} <small class="note">· ${ACC_KINDS[a.kind] || esc(a.kind)}${a.kind === "dryer" ? ` · feeds ${a.ams ? "AMS " + esc(a.ams) : "no AMS"}` : ""}</small></span>`
     + `<span style="display: flex; gap: 8px"><button class="btn" data-acc="rename" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Rename</button>`
+    + (a.kind === "dryer" ? `<button class="btn" data-acc="link" data-id="${esc(a.id)}">Feeds</button>` : "")
     + `<button class="btn" data-acc="remove" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Remove</button></span></div>`
     + (a.reason ? `<p class="note bad">${esc(a.reason)}</p>` : "")).join("");
   if (!items.length && accAdd.owner !== owner) h += owner === "room" ? "<p class=\"note\">Home Assistant fans, lights and switches shared by the whole room.</p>"
     : "<p class=\"note\">Chamber heater, fan, light or switch from Home Assistant, shown on this printer's page.</p>";
+  if (accAdd.link && items.some(a => a.id === accAdd.link)) return h + feedChooser("Which AMS does this dryer feed?");
+  if (accAdd.feed && accAdd.owner === owner) return h + feedChooser(`${esc(accAdd.feed.name)}: which AMS does it feed?`);
   if (accAdd.owner !== owner) return h + `<div class="row"><button class="btn" data-acc="add" data-owner="${owner}">+ Add</button></div>`;
   if (!accAdd.kind) return h + `<p class="note">What kind of accessory?</p><div class="opts">` + kinds.map(k => `<button class="btn" data-acc="kind" data-kind="${k}">${ACC_KINDS[k]}</button>`).join("")
     + `</div><div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
@@ -3026,7 +3042,7 @@ function accOptions(owner) {
   return h + `<p class="note">${ACC_KINDS[accAdd.kind]}: pick one from Home Assistant</p>`
     + (accAdd.reason ? `<p class="note bad">${esc(accAdd.reason)}</p>`
       : !list ? `<p class="note"><i style="display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite"></i>Asking Home Assistant…</p>`
-      : `<div style="display: flex; flex-direction: column; gap: 8px">` + list.map(e => `<button class="btn" data-acc="pick" data-entity="${esc(e.entity_id)}" data-name="${esc(e.name || "")}">${esc(e.name || e.entity_id)} <small class="note">${esc(e.entity_id)}</small></button>`).join("") + `</div>`)
+      : `<div style="display: flex; flex-direction: column; gap: 8px">` + list.map(e => `<button class="btn" data-acc="pick" data-entity="${esc(e.entity_id)}" data-name="${esc(e.name || "")}">${esc(e.name || e.entity_id)} <small class="note">${e.bays ? `${e.bays} bay${e.bays === 1 ? "" : "s"} · ` : ""}${esc(e.entity_id)}</small></button>`).join("") + `</div>`)
     + `<div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
 }
 // The integration answers on its next poll: ask again every 2 s, 15 s at most, then say so.
@@ -3045,11 +3061,20 @@ async function accLoad(owner, kind) {
 function accClick(b) {
   const d = b.dataset.acc;
   if (d === "add") { Object.assign(accAdd, { owner: b.dataset.owner, kind: null, list: null, reason: "" }); accAdd.token++; return paintOpts(); }
-  if (d === "cancel") { accAdd.owner = null; accAdd.token++; return paintOpts(); }
+  if (d === "cancel") { accAdd.owner = null; accAdd.feed = accAdd.link = null; accAdd.token++; return paintOpts(); }
+  if (d === "link") { accAdd.link = b.dataset.id; return paintOpts(); }
+  if (d === "feed") {
+    const ams = b.dataset.ams || null;
+    if (accAdd.link) { const id = accAdd.link; accAdd.link = null; paintOpts(); return act(() => rpc("accessory_link", { id, ams }, false), ams ? `Feeds AMS ${ams}` : "Feeds no AMS"); }
+    const args = { kind: "dryer", entity_id: accAdd.feed.entity, name: accAdd.feed.name || undefined, ams };
+    accAdd.owner = null; accAdd.feed = null; accAdd.token++;
+    return act(async () => { await rpc("accessory_add", args, false); }, "Accessory added");
+  }
   if (d === "kind") { Object.assign(accAdd, { kind: b.dataset.kind, list: null, reason: "" }); paintOpts(); return accLoad(accAdd.owner, b.dataset.kind); }
   if (d === "pick") {
     const owner = accAdd.owner, args = { kind: accAdd.kind, entity_id: b.dataset.entity, name: b.dataset.name || undefined };
     if (owner === "room") args.room = true;
+    if (accAdd.kind === "dryer") { accAdd.feed = { entity: b.dataset.entity, name: b.dataset.name }; return paintOpts(); }
     accAdd.owner = null; accAdd.token++;
     return act(async () => { await rpc("accessory_add", args, false); }, "Accessory added");
   }
@@ -3061,6 +3086,51 @@ function accClick(b) {
   if (d === "remove" && confirm(`Remove ${b.dataset.name}? The device stays in Home Assistant.`))
     act(() => rpc("accessory_remove", { id: b.dataset.id }, false), "Accessory removed");
 }
+// ---- Filament dryer: bay lines, the Dry sheet (presets come from the server's dry_presets) and Stop.
+const leftS = s => dryLeft(Math.max(1, Math.ceil(s / 60)));
+function bayLine(b) {
+  const parts = [b.drying ? `Drying${b.left_s != null ? ` · ${leftS(b.left_s)} left` : ""}` : (b.text || "Idle")];
+  if (b.current != null) parts.push(`${Math.round(b.current * 10) / 10} °C`);
+  if (b.humidity != null) parts.push(`${b.humidity} % RH`);
+  return parts.join(" · ");
+}
+let dryCtx = null;
+// acc = dryer accessory item (bays), b = the bay to dry (or the only one), sg = suggestion or null
+function openDry(acc, b, sg) {
+  if (acc.per_bay && !b) return toast(`${acc.name} needs a bay to dry, and Home Assistant reports none right now`);
+  sg = sg === undefined ? b && b.suggest : sg;
+  dryCtx = { id: acc.id, bay: acc.per_bay && b ? b.bay : null, min: b && b.min, max: b && b.max, timer: !!(b && b.has_timer), hmin: b && b.hours_min, hmax: b && b.hours_max, rh: sg ? sg.rh : null };
+  $("dstitle").textContent = `Dry · ${acc.name}${dryCtx.bay != null ? ` · ${b.slot || "Bay " + b.bay}` : ""}`;
+  const presets = (last && last.dry_presets) || [];
+  $("dspre").innerHTML = presets.map((p, i) => `<button class="btn" data-pi="${i}">${esc(p.label)}</button>`).join("");
+  const cl = (v, lo, hi) => Math.min(hi ?? v, Math.max(lo ?? v, v));
+  $("dstemp").value = sg ? cl(sg.temp, dryCtx.min, dryCtx.max) : ""; $("dshours").value = sg && dryCtx.timer && sg.hours ? cl(sg.hours, dryCtx.hmin, dryCtx.hmax) : "";
+  $("dshwrap").hidden = !dryCtx.timer;
+  $("dshint").textContent = sg ? (sg.why || "") : "Unknown filament: pick a preset or enter °C" + (dryCtx.timer ? " and hours" : "") + ".";
+  const clamp = (v, lo, hi) => Math.min(hi ?? v, Math.max(lo ?? v, v));
+  for (const x of $("dspre").querySelectorAll("[data-pi]")) x.onclick = () => {
+    const p = presets[Number(x.dataset.pi)];
+    $("dstemp").value = clamp(p.temp, dryCtx.min, dryCtx.max);
+    if (dryCtx.timer) $("dshours").value = clamp(p.hours, dryCtx.hmin, dryCtx.hmax);
+    dryCtx.rh = p.rh;
+    $("dshint").textContent = `${p.label}: ${$("dstemp").value} °C` + (dryCtx.timer ? `, ${$("dshours").value} h` : "");
+  };
+  $("dstemp").oninput = $("dshours").oninput = () => { dryCtx.rh = null; };  // typed by hand: the preset's humidity no longer applies
+  $("drysheet").hidden = false;
+}
+$("dsclose").onclick = () => { $("drysheet").hidden = true; };
+$("dsgo").onclick = () => {
+  const c = dryCtx; if (!c) return;
+  const temp = Number($("dstemp").value), hours = Number($("dshours").value);
+  if ($("dstemp").value === "" || Number.isNaN(temp)) return toast("Type the drying temperature in °C");
+  if (c.timer && ($("dshours").value === "" || Number.isNaN(hours) || hours <= 0)) return toast("Type the drying time in hours");
+  if ((c.min != null && temp < c.min) || (c.max != null && temp > c.max)) return toast(`This dryer works between ${c.min ?? "–"} and ${c.max ?? "–"} °C`);
+  const value = { temp, ...(c.timer ? { hours } : {}), ...(c.bay != null ? { bay: c.bay } : {}), ...(c.rh != null ? { rh: c.rh } : {}) };
+  $("drysheet").hidden = true;
+  accSend(c.id, "dry", value, `Drying at ${temp} °C`);
+};
+const dryStop = (a, bay) => accSend(a.id, "off", a.per_bay ? { bay } : undefined, "Drying stopped");
+const dryerAcc = id => (extra.accessories || []).find(a => a.id === id);
 let accOpen = null;  // id of the accessory whose sheet is open
 const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", value === undefined ? { id, action } : { id, action, value }, false), ok);
 function paintAccTiles() {
@@ -3068,7 +3138,7 @@ function paintAccTiles() {
   $("acctiles").hidden = !items.length;
   $("acctiles").innerHTML = items.map(a => `<button class="tile" data-accid="${esc(a.id)}"><span class="t">${esc(a.name)}</span>`
     + `<span class="val">${esc(a.text || "–")}</span>`
-    + (a.current != null ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
+    + (a.current != null && a.kind !== "dryer" ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
     + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
   for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
   $("roomrow").hidden = !room.length;
@@ -3102,6 +3172,13 @@ function paintAccSheet(force) {
       const p = b.dataset.preset;
       if (b.dataset.num === "true") accSend(a.id, "heat", Number(p), `Heating to ${p} °C`); else accSend(a.id, "preset", p, p);
     };
+    return;
+  }
+  if (a.kind === "dryer") {
+    $("accbody").innerHTML = `<p>${esc(a.text || "")}</p>${note}` + (a.bays || []).map(b => `<div class="row"><span>${a.per_bay ? `${esc(b.slot || "Bay " + b.bay)} · ` : ""}${esc(bayLine(b))}</span>`
+      + (b.drying ? `<button class="btn stop" data-dstop="${b.bay}">Stop</button>` : `<button class="btn" data-dry="${b.bay}">Dry</button>`) + `</div>`).join("");
+    for (const x of $("accbody").querySelectorAll("[data-dry]")) x.onclick = () => openDry(a, a.bays.find(b => b.bay === Number(x.dataset.dry)));
+    for (const x of $("accbody").querySelectorAll("[data-dstop]")) x.onclick = () => dryStop(a, Number(x.dataset.dstop));
     return;
   }
   const on = a.state === "on";
@@ -3391,11 +3468,14 @@ function paintAms(s) {
   $("amshum").textContent = u.humidity ? `💧 ${"EDCBA"[u.humidity - 1] || "?"}` : "";
   $("amsspools").innerHTML = u.slots.map(sl => `<div class="${sl.active ? "on" : ""}${sl.slot === editSlot ? " edit" : ""}" data-slot="${sl.slot}" role="button" title="Edit ${sl.slot}"><div class="mat">${sl.empty ? "Empty" : esc(sl.material)}</div>
     <div class="sp">${spoolSvg(slotCol(sl))}<span class="lab">${sl.slot}</span></div>
-    <div class="rem">${sl.empty ? "" : (esc(sl.name || profName(sl.profile_id)) + (sl.remain != null ? ` · <span${sl.remain <= 10 ? ' class="low"' : ""}>${sl.remain} %</span>` : ""))}${sl.active ? " · in use" : ""}</div></div>`).join("");
+    <div class="rem">${sl.empty ? "" : (esc(sl.name || profName(sl.profile_id)) + (sl.remain != null ? ` · <span${sl.remain <= 10 ? ' class="low"' : ""}>${sl.remain} %</span>` : ""))}${sl.active ? " · in use" : ""}</div>`
+    + (sl.bay ? `<div class="rem">${esc(bayLine(sl.bay))}</div>` : "")
+    + (sl.bay && u.dryer && u.dryer.per_bay ? (sl.bay.drying ? `<button class="btn stop" data-bstop="${sl.bay.n}">Stop</button>` : !sl.empty ? `<button class="btn" data-bdry="${sl.bay.n}">Dry</button>` : "") : "") + `</div>`).join("");
   // AMS 2 Pro and AMS HT have a heater: dry them here, or watch the time left.
-  $("amsdry").innerHTML = !u.can_dry ? "" : u.drying
+  const dl = u.dryer ? `<span class="note" style="margin:0">${esc(u.dryer.name)}${u.dryer.text ? " · " + esc(u.dryer.text) : ""}</span>` : "";
+  $("amsdry").innerHTML = dl + (!u.can_dry ? (u.dryer && !u.dryer.per_bay ? (u.dryer.drying ? `<button class="btn stop" id="dstopbtn">Stop</button>` : `<button class="btn" id="ddrybtn">Dry</button>`) : "") : u.drying
     ? `<span class="note" style="margin:0">Drying · ${dryLeft(u.dry_time)}</span><button class="btn" id="drystop">Stop</button>`
-    : `<button class="btn" id="drybtn">Dry</button>`;
+    : `<button class="btn" id="drybtn">Dry</button>`);
 }
 const dryLeft = m => m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m} min`;
 let drySel = 0;
@@ -3406,18 +3486,34 @@ $("amstabs").onclick = e => {
 };
 $("fread").onclick = () => editSlot && act(() => rpc("read_filament", { slot: editSlot, idempotency_key: key() }), `Reading ${editSlot}: the spool turns`);
 $("amsspools").onclick = e => {
+  const bt = e.target.closest("[data-bdry],[data-bstop]");
+  if (bt) {
+    const u = ((last || {}).ams_units || [])[amsSel], a = u && u.dryer && dryerAcc(u.dryer.id);
+    if (!a) return toast("This dryer is not available right now: check Home Assistant in Settings");
+    if (bt.dataset.bstop) return dryStop(a, Number(bt.dataset.bstop));
+    const bay = a.bays.find(b => b.bay === Number(bt.dataset.bdry));
+    if (!bay) return toast(`Bay ${bt.dataset.bdry} of ${a.name} is not reported by Home Assistant right now`);
+    return openDry(a, bay);
+  }
   const d = e.target.closest("[data-slot]"); if (!d) return;
   editSlot = d.dataset.slot; paintAms(last); paintEditor(); $("fedit").scrollIntoView({ behavior: "smooth" });
 };
 $("amsdry").onclick = e => {
   const u = ((last || {}).ams_units || [])[amsSel]; if (!u) return;
+  if (e.target.id === "ddrybtn" || e.target.id === "dstopbtn") {  // one-bay dryer feeding an AMS that cannot dry itself
+    const a = dryerAcc(u.dryer.id);
+    if (!a || !(a.bays || []).length) return toast("This dryer is not available right now: check Home Assistant in Settings");
+    return e.target.id === "dstopbtn" ? dryStop(a, a.bays[0].bay) : openDry(a, a.bays[0], u.dryer.suggest);  // guarded above: bays is not empty
+  }
   if (e.target.id === "drystop") act(() => rpc("ams_dry", { unit: u.unit, action: "stop", idempotency_key: key() }, false), "Drying stopped");
   if (e.target.id === "drybtn") {
     drySel = amsSel;
     const temps = u.model === "AMS HT" ? [45, 50, 55, 60, 65, 70, 75, 80, 85] : [45, 50, 55, 60, 65];
     $("drytitle").textContent = `Dry AMS ${u.unit}`;
-    $("drytemp").innerHTML = temps.map(t => `<option${t === 55 ? " selected" : ""}>${t}</option>`).join("");
-    $("dryhours").innerHTML = Array.from({ length: 24 }, (_, i) => `<option${i === 7 ? " selected" : ""}>${i + 1}</option>`).join("");
+    const sg = u.suggest, st = sg && sg.temp != null ? temps.filter(t => t <= sg.temp).pop() ?? temps[0] : 55, sh = sg && sg.hours != null ? Math.min(24, Math.max(1, Math.floor(sg.hours))) : 8;
+    $("drytemp").innerHTML = temps.map(t => `<option${t === st ? " selected" : ""}>${t}</option>`).join("");
+    $("dryhours").innerHTML = Array.from({ length: 24 }, (_, i) => `<option${i + 1 === sh ? " selected" : ""}>${i + 1}</option>`).join("");
+    $("drywhy").hidden = !(sg && sg.why); $("drywhy").textContent = sg && sg.why || "";
     $("dry").hidden = false;
   }
 };
