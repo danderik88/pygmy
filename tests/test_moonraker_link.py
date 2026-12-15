@@ -596,6 +596,63 @@ class KlipperErrors(unittest.TestCase):
         self.assertEqual(ml.error_text("Something odd"), "Something odd")
 
 
+CHAMBER_OBJECTS = ["extruder", "temperature_sensor chamber_probe", "heater_generic chamber_heater",
+                   "heater_generic hotbox", "heater_generic chamber;M112"]
+CHAMBER_CONFIG = {"heater_generic chamber_heater": {"min_temp": 0, "max_temp": 70}}
+CHAMBER_STATUS = dict(STATUS, **{"temperature_sensor chamber_probe": {"temperature": 31.5},
+                                 "heater_generic chamber_heater": {"temperature": 32.0, "target": 45.0, "power": 0.6}})
+
+
+class ChamberTest(unittest.TestCase):
+    """Chamber objects found in /printer/objects/list (made-up printer, no real one is contacted)."""
+    setUpClass = classmethod(MoonrakerLinkTest.setUpClass.__func__)
+    tearDownClass = classmethod(MoonrakerLinkTest.tearDownClass.__func__)
+    setUp = MoonrakerLinkTest.setUp
+
+    def chamber_link(self, objects=CHAMBER_OBJECTS, status=CHAMBER_STATUS):
+        FakeMoonraker.objects, FakeMoonraker.config, FakeMoonraker.status = objects, CHAMBER_CONFIG, status
+        link = ml.MoonrakerLink("box", "127.0.0.1", port=self.port)
+        self.assertTrue(link.poll())
+        return link
+
+    def test_heater_and_sensor_found(self):
+        link = self.chamber_link()
+        self.assertEqual(link.chamber_sensor, "temperature_sensor chamber_probe")
+        self.assertEqual(link.chamber_heater, {"object": "heater_generic chamber_heater", "name": "chamber_heater",
+                                               "min": 0, "max": 70})
+        s = link.snapshot()
+        self.assertEqual(s["chamber_temp"], 32.0)  # the heater's own reading, the one its target is compared to
+        self.assertEqual(s["chamber_heater"], {"target": 45.0, "power": 0.6, "min": 0, "max": 70})
+        self.assertEqual(s["temperatures"]["chamber_target"], 45.0)
+
+    def test_sensor_only(self):
+        link = self.chamber_link(["extruder", "temperature_sensor Chamber"],
+                                 dict(STATUS, **{"temperature_sensor Chamber": {"temperature": 28.0}}))
+        s = link.snapshot()
+        self.assertEqual(s["chamber_temp"], 28.0)
+        self.assertNotIn("chamber_heater", s)
+
+    def test_no_chamber_objects(self):
+        s = self.chamber_link(OBJECTS, STATUS).snapshot()
+        self.assertIsNone(s["chamber_temp"])
+        self.assertNotIn("chamber_heater", s)
+
+    def test_heater_command_uses_the_discovered_name(self):
+        link = self.chamber_link()
+        self.assertTrue(link.command("temperature", heater="chamber", target=60))
+        self.assertTrue(link.command("temperature", heater="chamber", target=0))
+        self.assertFalse(link.command("temperature", heater="chamber", target=90))  # above max_temp
+        paths = [urllib.parse.unquote_plus(p) for p, _ in FakeMoonraker.calls]
+        self.assertEqual(paths, ["/printer/gcode/script?script=SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=60",
+                                 "/printer/gcode/script?script=SET_HEATER_TEMPERATURE HEATER=chamber_heater TARGET=0"])
+
+    def test_no_heater_no_command(self):
+        link = self.chamber_link(["extruder", "heater_generic chamber;M112"], STATUS)
+        self.assertIsNone(link.chamber_heater)  # a name that is not a plain word is never put in G-code
+        self.assertFalse(link.command("temperature", heater="chamber", target=50))
+        self.assertEqual(FakeMoonraker.calls, [])
+
+
 class RunoutSensorTest(unittest.TestCase):
     def test_runout_sensors_reach_the_snapshot(self):
         link = ml.MoonrakerLink("sv08", "127.0.0.1", port=1)

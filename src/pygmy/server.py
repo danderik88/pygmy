@@ -885,6 +885,32 @@ def ams_suggestions(units, accessories):
                                    "left_s": bay["left_s"], "drying": bay["drying"], "suggest": bay["suggest"]}
 
 
+CHAMBER_PLACEHOLDERS = (0, 5)  # what sensorless Bambu printers put in chamber_temper (A1/P1: a constant 5)
+CHAMBER_SEEN = set()  # aliases of unlisted models that once sent a real chamber reading
+
+
+def chamber_reading(alias, raw, code, klipper):
+    """The chamber temperature to show, None when the printer has no chamber sensor.
+
+    Klipper: chamber_temp is set only from a chamber object in objects/list, so it is real.
+    Bambu: models known to have no sensor never show it; listed sensor models always do; any other
+    model (H2S, a new one) shows it once a value other than the 0/5 placeholder has been seen.
+    """
+    value = raw.get("chamber_temp")
+    if type(value) not in (int, float):
+        return None
+    if klipper:
+        return value
+    known = onboard.chamber_sensor(code)
+    if known is False:
+        return None
+    if known is None and alias not in CHAMBER_SEEN:
+        if value in CHAMBER_PLACEHOLDERS:
+            return None
+        CHAMBER_SEEN.add(alias)
+    return value
+
+
 def status_dict(args):
     raw = status_of(args)
     result = {key: raw.get(key) for key in STATUS_FIELDS}
@@ -924,9 +950,13 @@ def status_dict(args):
         if kind in ("filament_switch_sensor", "filament_motion_sensor") and isinstance(val, dict) and "enabled" in val:
             result["options"][f"filament_sensor:{name}"] = bool(val["enabled"])
             result.setdefault("filament_sensors", {})[name] = bool(val.get("filament_detected"))
-    if onboard.chamber_sensor(model_code(args["printer"])):
-        # Only these models report a real chamber temperature; A1/P1 echo a constant 5 and never publish it.
-        result["chamber_temp"] = raw.get("chamber_temp")
+    code = model_code(args["printer"])
+    chamber = chamber_reading(args["printer"], raw, code, isinstance(LINKS.get(args["printer"]), MoonrakerLink))
+    if chamber is not None:
+        result["chamber_temp"] = chamber
+    if isinstance(raw.get("chamber_heater"), dict):  # Klipper heater_generic found by name: target, power, range
+        result["chamber_heater"] = raw["chamber_heater"]
+    if onboard.chamber_sensor(code):  # the door bit is read only on the models it was checked on
         result["door"] = "ON" if raw.get("door_open") else "OFF"
     if DB is not None:
         result["accessories"], result["room"] = accessories_status(args["printer"], raw)
@@ -1253,6 +1283,8 @@ def limit_value(limits, name):
 
 def check_temperature(alias, heater, target):
     """Validate against the profile and return the one-step ceiling."""
+    if heater == "chamber":
+        return check_chamber(alias, target)
     if heater not in ("nozzle", "bed"):
         raise ToolError("heater deve essere nozzle o bed")
     if type(target) is not int:
@@ -1263,6 +1295,22 @@ def check_temperature(alias, heater, target):
     if not 0 <= target <= maximum:
         raise ToolError(f"Temperatura fuori limite: massimo {maximum} gradi per {heater}")
     return ceiling
+
+
+def check_chamber(alias, target):
+    """A chamber target: only for a heater the printer reports (Klipper heater_generic), within its own range.
+    Ceiling 0: heating the chamber always asks for a confirmation; 0 turns it off."""
+    if type(target) is not int:
+        raise ToolError("The chamber target must be a whole number of °C")
+    box = read_status(alias).get("chamber_heater")
+    if not isinstance(box, dict):
+        raise ToolError("This printer reports no chamber heater Pygmy can drive")
+    lo, hi = box.get("min"), box.get("max")
+    if type(lo) not in (int, float) or type(hi) not in (int, float):
+        raise ToolError("The chamber heater's range is not in the printer's config: no target is sent")
+    if target != 0 and not lo <= target <= hi:
+        raise ToolError(f"Chamber target out of range: the printer's config allows {lo:g} to {hi:g} °C (0 turns it off)")
+    return 0
 
 
 def assert_unlocked(alias, action=None):
@@ -4898,7 +4946,7 @@ LIGHT_SWITCH = {"type": "object", "properties": {
     "light": {"type": "string", "description": "Nome della luce da status.lights; ometti per tutte"}},
     "required": ["printer", "on"], "additionalProperties": False}
 TOKEN = {"token": {"type": "string", "description": "confirm_token restituito dal prepare"}}
-TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
+TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed", "chamber"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
 FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script pygmy-upload.sh"}}
 SLOT = {"slot": {"type": "string", "description": "optional AMS slot to use, e.g. A2, B1, HT or external; default: the tray matching the file's material and nearest colour"}}
 SLOTS = {"slots": {"type": "array", "items": {"type": "string"}, "description": "optional: one slot id per row of the sheet's feed (A1..D4, HT1.., external) to use instead of the slot it shows; omit to use the sheet's choice"}}

@@ -11,7 +11,7 @@ PAGE = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read
 
 
 def _node(expr, pre=""):
-    fns = "".join(re.search(rf"\nfunction {n}\(.*?\n\}}\n", PAGE, re.S).group(0) for n in ("alertHtml", "ovChosen", "ovCardHtml"))
+    fns = "".join(re.search(rf"\nfunction {n}\(.*?\n\}}\n", PAGE, re.S).group(0) for n in ("alertHtml", "chamberText", "ovChosen", "ovCardHtml"))
     sp = re.search(r"\nconst SPEED = .*?;\n", PAGE).group(0) + re.search(r"\nconst slotCol = .*?;\n", PAGE).group(0)
     st = re.search(r"\nconst STATE = .*?;\n", PAGE).group(0)
     esc = re.search(r"\nconst esc = .*?;\n", PAGE).group(0)

@@ -17,10 +17,10 @@ from pathlib import Path
 # bed = (width, depth) in mm, the printable_area of the model's slicer profile (H2D: both nozzles' union).
 # camera "jpeg" = the TLS JPEG feed on port 6000; "rtsp" = the printer's own RTSP stream on port 322.
 MODELS = {
-    "N2S": {"name": "A1", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg"},
-    "N1": {"name": "A1 mini", "bed": (180, 180), "supported": True, "enclosed": None, "camera": "jpeg"},
-    "C11": {"name": "P1P", "bed": (256, 256), "supported": True, "enclosed": "C12", "camera": "jpeg"},  # P1S enclosure kit
-    "C12": {"name": "P1S", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg"},
+    "N2S": {"name": "A1", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg", "chamber_sensor": False},
+    "N1": {"name": "A1 mini", "bed": (180, 180), "supported": True, "enclosed": None, "camera": "jpeg", "chamber_sensor": False},
+    "C11": {"name": "P1P", "bed": (256, 256), "supported": True, "enclosed": "C12", "camera": "jpeg", "chamber_sensor": False},  # P1S enclosure kit
+    "C12": {"name": "P1S", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg", "chamber_sensor": False},
     "N7": {"name": "P2S", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "rtsp", "chamber_sensor": True,
            "ams_drying": True},
     "BL-P001": {"name": "X1 Carbon", "bed": (256, 256), "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
@@ -63,8 +63,9 @@ def camera_kind(model_code):
 
 
 def chamber_sensor(model_code):
-    """Whether this model reports a real chamber temperature (A1/P1 echo a constant 5)."""
-    return MODELS.get(model_code, {}).get("chamber_sensor", False)
+    """True: the model has a chamber sensor; False: it has none and echoes a constant 5 (A1, A1 mini, P1P, P1S);
+    None: not known here, the server decides from what the printer reports (server.chamber_reading)."""
+    return MODELS.get(model_code, {}).get("chamber_sensor")
 
 
 def ams_drying(model_code):

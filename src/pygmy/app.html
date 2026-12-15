@@ -191,12 +191,23 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 .amstabs .ext { font: 11px var(--sans); color: var(--muted); min-width: 34px; }
 .amshead { display: flex; justify-content: space-between; align-items: center; margin: 14px 0 4px; font-size: 18px; }
 .hum { font-size: 14px; color: var(--muted); background: var(--panel2); border-radius: 14px; padding: 4px 10px; }
-.spools { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; text-align: center; }
+.spools { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; text-align: center; }
 .spools .mat { font-size: 13px; color: var(--muted); min-height: 18px; }
 .spools .sp { position: relative; }
 .spools svg { width: 100%; max-width: 70px; height: auto; }
 .spools .lab { position: absolute; left: 0; right: 0; top: 44%; font-size: 13px; font-weight: 600; color: #fff; text-shadow: 0 0 3px #0008; }
 .spools .rem { font-size: 12px; color: var(--muted); }
+.spools .nm, .spools .rem, .spools .dpill { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spools .nm { font-size: 13px; margin-top: 2px; }
+.spools .dpill { display: block; margin: 4px 2px 2px; font-size: 11px; line-height: 1.3; padding: 3px 4px; border-radius: 8px;
+  color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.spools .dpill b, .spools .dpill span { display: block; overflow: hidden; text-overflow: ellipsis; }
+.spools .rem.env { font-size: 11px; }
+/* With a dryer linked every slot keeps room for the drying case (badge + °C + RH), so the card never changes height. */
+.spools .bayc { height: 66px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; }
+#amsspools > div { display: flex; flex-direction: column; }
+#amsspools > div > .btn { margin-top: auto; align-self: center; }  /* Dry/Stop sit on one line across the slots, drying or not */
+#amsspools > div > :nth-last-child(2) { margin-bottom: 6px; }
 .spools .on .mat { color: var(--accent); font-weight: 600; }
 .prow { display: flex; align-items: center; gap: 10px; } .prow .prn { flex: 1; } .psel { width: 22px; height: 22px; accent-color: var(--accent); }
 #amsspools > div { cursor: pointer; border-radius: 10px; }
@@ -283,7 +294,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <linearGradient id="gDark" x1="0" x2="1"><stop offset="0" stop-color="#3a3c40"/><stop offset=".8" stop-color="#333539"/><stop offset="1" stop-color="#2a2c30"/></linearGradient>
 </defs></svg>
     </button>
-    <button class="tile" id="bedtile"><span class="t">Bed</span><span class="big" id="bed">–</span><span class="tgt" id="bedt"></span></button>
+    <button class="tile" id="bedtile"><span class="t">Bed</span><span class="big" id="bed">–</span><span class="tgt" id="bedt"></span><span class="tgt" id="chamb" hidden></span></button>
     <button class="tile" id="light"><span class="t">Light</span><span class="val" id="lightv">–</span><span class="toggle" id="tog"></span></button>
     <button class="tile" id="speedbtn" onclick="document.getElementById('speeds').hidden = false"><span class="t">Speed</span><span class="val" id="speed">–</span></button>
     <div class="tile"><span class="t">Errors</span><span class="val" id="hms">–</span></div>
@@ -528,6 +539,9 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <p class="note">Target temperature (°C)</p>
   <div class="acts"><input id="dtemp" type="number" inputmode="numeric" min="0"><button class="btn primary" id="dset">Set</button></div>
   <button class="btn" id="doff">Turn off</button>
+  <div id="dch" hidden><p class="note" id="dchnote">Chamber target (°C)</p>
+    <div class="acts"><input id="dchtemp" type="number" inputmode="numeric" min="0"><button class="btn primary" id="dchset">Heat</button></div>
+    <button class="btn" id="dchoff">Chamber off</button></div>
   <div id="dnoz"><p class="note">Nozzle</p><div class="opts" id="fdia"></div><div class="opts" id="ftype" style="margin-top:8px"></div></div>
   <div id="dbed"><p class="note">Plate</p><div class="opts" id="fplate"></div></div>
   <p class="note">Nozzle and plate are saved when tapped. Orca-Cad reads them from Pygmy.</p>
@@ -802,6 +816,7 @@ function render(s) {
   $("noz").textContent = Math.round(t.nozzle ?? 0); $("nozt").textContent = `/${Math.round(t.nozzle_target ?? 0)} °C`;
   $("heat").hidden = !(t.nozzle_target > 0 && t.nozzle < t.nozzle_target - 2);
   $("bed").textContent = Math.round(t.bed ?? 0); $("bedt").textContent = `/${Math.round(t.bed_target ?? 0)} °C`;
+  const ch = chamberText(s); $("chamb").textContent = ch; $("chamb").hidden = !ch;  // only printers that report a chamber reading send it
   // Heater on: value turns orange.
   $("noz").style.color = t.nozzle_target > 0 ? "#ff9f0a" : ""; $("bed").style.color = t.bed_target > 0 ? "#ff9f0a" : "";
   if (lightHold && Date.now() < lightHold.until && !!s.chamber_light !== lightHold.on) s.chamber_light = lightHold.on; else lightHold = null;
@@ -864,6 +879,13 @@ function render(s) {
   previewFor(s);
 }
 
+// "Chamber 42 °C" ("/ 60 °C" while a chamber heater has a target), or "" when the printer reports no chamber reading.
+function chamberText(s) {
+  const c = s.chamber_temp, t = (s.chamber_heater || {}).target;
+  if (!(typeof c === "number" && isFinite(c) && c > 0)) return "";
+  return `Chamber ${Math.round(c)} °C` + (typeof t === "number" && t > 0 ? ` / ${Math.round(t)} °C` : "");
+}
+
 // Overview: one compact card per printer, for wide windows. Chosen aliases live in localStorage "pygmy.overview".
 function ovChosen() {
   let v = null;
@@ -884,7 +906,7 @@ function ovCardHtml(alias, name, s) {
   const chips = units.flatMap(u => u.slots || []).map(sl => `<span class="ovchip${sl.active ? " on" : ""}"><i style="background:${slotCol(sl)}"></i>${sl.empty ? "Empty" : esc(sl.material || "?")}</span>`)
     .concat(ext.material ? [`<span class="ovchip"><i style="background:#${/^[0-9a-fA-F]{6}/.test(ext.color || "") ? ext.color.slice(0, 6) : "8e9196"}"></i>${esc(ext.material)}</span>`] : []);
   const data = [];
-  if (num(s.chamber_temp) && s.chamber_temp > 0) data.push(`Chamber ${Math.round(s.chamber_temp)} °C`);
+  if (chamberText(s)) data.push(chamberText(s));
   if (active && SPEED[s.speed_level]) data.push(esc(SPEED[s.speed_level]));
   if (num((s.fans || {}).part)) data.push(`Fan ${Math.round(s.fans.part)} %`);
   const lights = s.lights || [], hasLight = lights.length ? true : typeof s.chamber_light === "boolean";
@@ -1850,6 +1872,13 @@ let heater = null;
 function openDev(h) {
   heater = h; $("dtitle").textContent = h === "nozzle" ? "Nozzle & Extruder" : "Bed";
   $("dnoz").hidden = h !== "nozzle"; $("dbed").hidden = h !== "bed";
+  const box = h === "bed" ? last.chamber_heater : null;  // a chamber heater the printer reports (Klipper heater_generic)
+  $("dch").hidden = !box;
+  if (box) {
+    $("dchnote").textContent = `Chamber target (°C, ${box.min}–${box.max})`;
+    $("dchtemp").min = box.min; $("dchtemp").max = box.max;
+    $("dchtemp").value = Math.round(box.target || 0) || "";
+  }
   $("dtemp").value = Math.round((last.temperatures || {})[h + "_target"] || 0) || "";
   $("dev").hidden = false; loadFil();
 }
@@ -1871,6 +1900,22 @@ function setTemp(target) {
 }
 $("dset").onclick = () => setTemp(Number($("dtemp").value));
 $("doff").onclick = () => setTemp(0);
+// Chamber heater: off goes straight, heating always asks first; the server refuses a target outside the heater's range.
+function setChamber(target) {
+  const box = last.chamber_heater;
+  if (!box) return toast("This printer reports no chamber heater");
+  if (!Number.isInteger(target) || target < 0) return toast("Enter a chamber temperature in °C");
+  if (target && (target < box.min || target > box.max)) return toast(`The printer's config allows ${box.min}–${box.max} °C for the chamber`);
+  const args = { heater: "chamber", target };
+  if (!target) return act(() => rpc("set_temperature", { ...args, idempotency_key: key() }), "Chamber heater off");
+  act(async () => {
+    $("dev").hidden = true;
+    ask(`Heat the chamber to ${target} °C?`, await rpc("prepare_temperature", args), "Heat", false,
+      t => act(() => rpc("confirm_temperature", { token: t, idempotency_key: key() }), `Chamber heating to ${target} °C`));
+  });
+}
+$("dchset").onclick = () => setChamber(Number($("dchtemp").value));
+$("dchoff").onclick = () => setChamber(0);
 
 // Print now: four numbered steps, a per-printer queue and the Files screen.
 // The app only handles the server slicer; without it a link still goes to Orca-Cad.
@@ -3205,6 +3250,20 @@ function bayLine(b) {
   if (b.humidity != null) parts.push(`${b.humidity} % RH`);
   return parts.join(" · ");
 }
+// Under a spool in the Filament tab: name, then remaining, each on its own line.
+function spoolCap(sl) {
+  const sub = [sl.empty || sl.remain == null ? "" : `<span${sl.remain <= 10 ? ' class="low"' : ""}>${sl.remain} %</span>`, sl.active ? "in use" : ""].filter(Boolean).join(" · ");
+  const nm = esc(sl.name || profName(sl.profile_id));
+  return (sl.empty ? "" : `<div class="nm" title="${nm}">${nm || "&nbsp;"}</div>`) + (sub ? `<div class="rem">${sub}</div>` : "");
+}
+// Dryer bay under a spool (a column is ~80 px on a phone, so one short item per line): idle shows only its humidity
+// (if known); drying shows a badge "Drying" with the time left, then °C and RH.
+function bayCap(b) {
+  const rh = b.humidity != null ? `<div class="rem env">${b.humidity} % RH</div>` : "";
+  if (!b.drying) return rh;
+  return `<div class="dpill"><b>Drying</b>${b.left_s != null ? `<span>${leftS(b.left_s)}</span>` : ""}</div>`
+    + (b.current != null ? `<div class="rem env">${Math.round(b.current * 10) / 10} °C</div>` : "") + rh;
+}
 let dryCtx = null;
 // acc = dryer accessory item (bays), b = the bay to dry (or the only one), sg = suggestion or null
 function openDry(acc, b, sg) {
@@ -3579,8 +3638,8 @@ function paintAms(s) {
   $("amshum").textContent = u.humidity ? `💧 ${"EDCBA"[u.humidity - 1] || "?"}` : "";
   $("amsspools").innerHTML = u.slots.map(sl => `<div class="${sl.active ? "on" : ""}${sl.slot === editSlot ? " edit" : ""}" data-slot="${sl.slot}" role="button" title="Edit ${sl.slot}"><div class="mat">${sl.empty ? "Empty" : esc(sl.material)}</div>
     <div class="sp">${spoolSvg(slotCol(sl))}<span class="lab">${sl.slot}</span></div>
-    <div class="rem">${sl.empty ? "" : (esc(sl.name || profName(sl.profile_id)) + (sl.remain != null ? ` · <span${sl.remain <= 10 ? ' class="low"' : ""}>${sl.remain} %</span>` : ""))}${sl.active ? " · in use" : ""}</div>`
-    + (sl.bay ? `<div class="rem">${esc(bayLine(sl.bay))}</div>` : "")
+    ${spoolCap(sl)}`
+    + (sl.bay || (u.dryer && u.dryer.per_bay) ? `<div class="bayc">${sl.bay ? bayCap(sl.bay) : ""}</div>` : "")
     + (sl.bay && u.dryer && u.dryer.per_bay ? (sl.bay.drying ? `<button class="btn stop" data-bstop="${sl.bay.n}">Stop</button>` : !sl.empty ? `<button class="btn" data-bdry="${sl.bay.n}">Dry</button>` : "") : "") + `</div>`).join("");
   // AMS 2 Pro and AMS HT have a heater: dry them here, or watch the time left.
   const dl = u.dryer ? `<span class="note" style="margin:0">${esc(u.dryer.name)}${u.dryer.text ? " · " + esc(u.dryer.text) : ""}</span>` : "";

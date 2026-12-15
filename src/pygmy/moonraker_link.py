@@ -280,6 +280,17 @@ def find_light(objects, settings=None, strips=None):
     return light if on or light.get("wled") else None
 
 
+def chamber_objects(objects):
+    """(sensor, heater) objects whose name says chamber: `temperature_sensor X` and `heater_generic X`; None when absent.
+
+    Only plain-word names: the heater's name goes into G-code, so anything else is never offered.
+    """
+    def first(kind):
+        return next((o for o in objects if o.startswith(kind + " ") and "chamber" in o.lower()
+                     and re.fullmatch(r"\w+", o.split(" ", 1)[1])), None)
+    return first("temperature_sensor"), first("heater_generic")
+
+
 def merge(known, update):
     for key, value in update.items():
         if isinstance(value, dict) and isinstance(known.get(key), dict):
@@ -313,6 +324,8 @@ class MoonrakerLink:
         self._wled_checked = False
         self.lights = []  # standard Klipper lights (object names); WLED is only an extra next to them
         self.fans = []  # fan_generic names, for aux/chamber fans
+        self.chamber_sensor = None  # `temperature_sensor <...chamber...>` object, found with the lights
+        self.chamber_heater = None  # {"object", "name", "min", "max"} of a `heater_generic <...chamber...>`
         self.sensors = None  # filament_switch_sensor / filament_motion_sensor objects, found on the first poll
         self.cam_flip = (False, False, 0)  # Moonraker's flip_horizontal, flip_vertical, rotation of the webcam used
         self._connected = None
@@ -481,12 +494,20 @@ class MoonrakerLink:
                 self.sensors = [o for o in objects if o.split(" ")[0] in SENSOR_KINDS and " " in o]
                 self.fans = [o.split(" ", 1)[1] for o in objects if o.startswith("fan_generic ")]
                 self.lights = standard_lights(objects)
+                self.chamber_sensor, heater = chamber_objects(objects)
+                self.chamber_heater = None
+                if heater:  # Klipper refuses a target outside min_temp..max_temp: take them from its config
+                    cfg = self._config().get(heater.lower()) or {}
+                    lo, hi = cfg.get("min_temp", 0), cfg.get("max_temp")
+                    if type(lo) in (int, float) and type(hi) in (int, float):
+                        self.chamber_heater = {"object": heater, "name": heater.split(" ", 1)[1], "min": lo, "max": hi}
             if ready and not self._wled_checked:
                 self._wled_checked = True
                 self.wled_address = self._wled_address()
             strips = self._wled_strips() if self.light and self.light.get("wled") else None
             led = f"&led%20{urllib.parse.quote(self.light['led'])}" if self.light and self.light.get("led") else ""
-            led += "".join(f"&{urllib.parse.quote(s)}" for s in (self.sensors or []) + self.lights)
+            chamber = [o for o in (self.chamber_sensor, (self.chamber_heater or {}).get("object")) if o]
+            led += "".join(f"&{urllib.parse.quote(s)}" for s in (self.sensors or []) + self.lights + chamber)
             status = self._request("GET", "/printer/objects/query?" + OBJECTS + led).get("result", {}).get("status", {})
         except (urllib.error.URLError, OSError, ValueError):
             self.online = False
@@ -550,10 +571,25 @@ class MoonrakerLink:
                 if self.light and self.light.get("wled"):
                     lights.append({"name": "wled", "label": "WLED", "on": wled})
             snapshot["lights"] = lights
+            self._chamber(snapshot)
             fresh = self.last_report is not None and self.clock() - self.last_report <= STALE_S
         snapshot["connected"] = fresh
         self._set_connected(fresh, "no data for 10 s")
         return snapshot
+
+    def _chamber(self, snapshot):
+        """Chamber reading (the heater's, else the sensor's) and the heater's target, power and range."""
+        heater = self.chamber_heater
+        state = self.raw.get(heater["object"]) if heater else None
+        sensor = self.raw.get(self.chamber_sensor) if self.chamber_sensor else None
+        reading = state.get("temperature") if isinstance(state, dict) else None
+        if reading is None and isinstance(sensor, dict):
+            reading = sensor.get("temperature")
+        snapshot["chamber_temp"] = reading
+        if isinstance(state, dict):
+            snapshot["chamber_heater"] = {"target": state.get("target"), "power": state.get("power"),
+                                          "min": heater["min"], "max": heater["max"]}
+            snapshot["temperatures"].update(chamber=reading, chamber_target=state.get("target"))
 
     def _set_connected(self, connected, reason):
         if connected == self._connected:
@@ -598,6 +634,11 @@ class MoonrakerLink:
             return self._send("POST", "/printer/print/resume")
         if action == "stop":
             return self._send("POST", "/printer/print/cancel")
+        if action == "temperature" and heater == "chamber":  # only the heater_generic found in objects/list
+            box = self.chamber_heater
+            if not box or type(target) not in (int, float) or not (target == 0 or box["min"] <= target <= box["max"]):
+                return False
+            return self.gcode(f"SET_HEATER_TEMPERATURE HEATER={box['name']} TARGET={int(target)}")
         if action == "temperature":
             gcode = {"bed": "M140", "nozzle": "M104"}[heater]
             return self.gcode(f"{gcode} S{int(target)}")
