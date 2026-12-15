@@ -1,7 +1,7 @@
 // Pygmy service worker: push alerts, and the app shell kept at hand so the installed app opens at once on a slow
 // link (5G through a relay) instead of staying black until the page arrives. Network first, the copy is the fallback.
 // Only the page and its icons are kept: nothing of the printers, no key (it lives in the device's storage).
-const CACHE = "pygmy-shell-1";
+const CACHE = "pygmy-shell-2";
 const SHELL = ["/app", "/manifest.json", "/icon-192.png", "/icon-512.png"];
 self.addEventListener("install", e => {
   self.skipWaiting();

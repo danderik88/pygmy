@@ -618,6 +618,19 @@ class MoonrakerLink:
             return self.gcode(f"SET_FAN_SPEED FAN={name} SPEED={(percent or 0) / 100:g}") if name else False
         return False  # the rest: printer-specific, not guessed
 
+    def print_objects(self):
+        """{objects, excluded_objects, current_object} of the running print; None without [exclude_object] in the config.
+
+        Raises URLError/OSError/ValueError when Moonraker cannot be read."""
+        if "exclude_object" not in self._request("GET", "/printer/objects/list").get("result", {}).get("objects", []):
+            return None
+        found = self._request("GET", "/printer/objects/query?exclude_object").get("result", {}).get("status", {})
+        found = found.get("exclude_object") if isinstance(found, dict) else None
+        found = found if isinstance(found, dict) else {}
+        return {"objects": [o for o in found.get("objects") or [] if isinstance(o, dict) and isinstance(o.get("name"), str)],
+                "excluded_objects": [n for n in found.get("excluded_objects") or [] if isinstance(n, str)],
+                "current_object": found.get("current_object") if isinstance(found.get("current_object"), str) else None}
+
     def gcode(self, text):
         return self._send("POST", "/printer/gcode/script", script=text.strip())
 

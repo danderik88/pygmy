@@ -116,6 +116,15 @@ html:has(.sheet:not([hidden])) { overflow: hidden; } /* an open sheet freezes th
 .sw { width: 50px; height: 30px; border-radius: 15px; border: 0; background: #444; position: relative; flex: none; }
 .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; transition: left .15s; }
 .sw.on { background: var(--accent); } .sw.on::after { left: 23px; }
+.skipshape { stroke: var(--fg); fill: transparent; fill-opacity: .6; }
+.skipshape.sel { fill: var(--bad); fill-opacity: .85; stroke: var(--bad); }
+.skipshape.current { stroke: var(--warn); stroke-dasharray: 3 2; }
+.skipshape.gone { fill: var(--muted); fill-opacity: .35; }
+.skipnum { fill: var(--fg); font-weight: 600; }
+.skipbed { fill: var(--panel2); stroke: var(--line); }
+.skipfront { fill: var(--muted); }
+.skipcross { stroke: var(--muted); }
+.btn.skippick { border-color: var(--bad); color: var(--bad); }
 .sheet h3 { margin: 0; font-size: 18px; } .sheet p { margin: 0; color: var(--muted); line-height: 1.45; }
 input { font: 16px var(--sans); color: var(--fg); background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%; }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top)); background: var(--panel2); border: 1px solid var(--line); box-shadow: 0 6px 20px #0003;
@@ -256,6 +265,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <div class="acts">
       <button class="btn" id="pause" disabled>Pause</button>
       <button class="btn stop" id="stop" disabled>Stop…</button>
+      <button class="btn" id="skipobj" hidden style="grid-column: 1 / -1">Skip objects</button>
     </div>
     <p class="note" id="pausenote" hidden></p>
   </div>
@@ -304,6 +314,14 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <p class="note" id="filesallnote" hidden></p>
   </div></div>
   <div id="bigthumb" hidden><button class="btn" id="bigthumbdone">Done</button><img id="bigthumbimg" alt=""></div>
+  <div class="sheet" id="skipsheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Skip objects</h3>
+    <p class="note" id="skipnote" hidden></p>
+    <svg id="skipmap" hidden style="width: 100%; max-height: 62vh; background: var(--bg); border-radius: 10px"></svg>
+    <div id="skiplist" style="display: flex; flex-direction: column; gap: 6px"></div>
+    <button class="btn primary" id="skipgo" disabled>Skip objects</button>
+    <button class="btn" onclick="document.getElementById('skipsheet').hidden = true">Close</button>
+  </div></div>
   <div class="sheet" id="speeds" hidden><div>
     <h3>Print speed</h3>
     <div class="opts" id="speedopts"></div>
@@ -367,7 +385,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 </div></div>
 
 <section class="pane" id="tab-new" hidden>
-  <div class="row"><h2 style="margin:0">Print now</h2><span style="display:flex;gap:8px"><button class="btn" id="pnclear" hidden>Cancel</button><button class="btn" id="filesbtn">Files</button></span></div>
+  <div class="row"><div><h2 style="margin:0">Print now</h2><button class="picker" id="pnpick"><h1 id="pnpname" style="font-size:16px">–</h1><span>▾</span></button></div><span style="display:flex;gap:8px"><button class="btn" id="pnclear" hidden>Cancel</button><button class="btn" id="filesbtn">Files</button></span></div>
 
   <div class="card" id="pnready" hidden></div>
 
@@ -377,7 +395,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
         <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="pnurl" type="text" inputmode="url" placeholder="https://…"></label>
       <label class="btn" style="text-align:center;flex:none">Upload file<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
     </div>
-    <p class="note" id="pnlinknote" hidden>Paste a Printables link, or use Upload</p>
+    <p class="note" id="pnlinknote" hidden></p>
     <p class="note" id="s1status" hidden></p>
     <button class="lnk" id="porca" hidden style="align-self:flex-end">Send to Orca-Cad ▸</button>
   </div>
@@ -830,6 +848,7 @@ function render(s) {
       : "";
   $("pausenote").hidden = !pnote; $("pausenote").textContent = pnote;
   $("stop").disabled = busy || !s.connected || !active;
+  $("skipobj").hidden = !["RUNNING", "PAUSE"].includes(s.state); $("skipobj").disabled = busy || !s.connected;
   // The server refuses motion in these states (MOTION_BLOCKED); the tile says so instead of opening.
   const moving = ["RUNNING", "PAUSE", "PREPARE", "SLICING"].includes(s.state);
   // Axes limits are measured per model (only the A1 so far): elsewhere the tile stays grey.
@@ -1225,6 +1244,88 @@ async function confirmStart(args, slots) {
 }
 $("stop").onclick = () => act(async () => ask("Stop the print?", await rpc("prepare_stop", {}), "Yes, stop", true,
   t => act(() => rpc("confirm_stop", { token: t, idempotency_key: key() }), "Print stopped")));
+// Skip objects: a top-view map of the bed (front edge at the bottom, as the server's plate_map places it) and a list;
+// the server's list decides what exists, the confirm sheet is the usual irreversible one.
+var skipObjs = [], skipPick = new Set(), skipPlate = null; // var: render() may run before this line
+const SKIP_NS = "http://www.w3.org/2000/svg";
+function skipEl(tag, attrs) {
+  const el = document.createElementNS(SKIP_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  return el;
+}
+// Copies share a name: their rows and the question say where they sit instead.
+function skipName(o) {
+  const twin = skipObjs.some(x => x !== o && x.label === o.label);
+  return twin && o.where ? `${o.n} · ${o.where}` : `${o.n} ${o.label}`;
+}
+function paintSkip() {
+  const objs = skipObjs, left = objs.filter(o => !o.skipped), mapped = objs.filter(o => o.map);
+  // SVG elements have no .hidden property (HTMLElement only): toggle the attribute, or [hidden] keeps the map unseen
+  const svg = $("skipmap"), show = !!(skipPlate && mapped.length); svg.textContent = ""; svg.toggleAttribute("hidden", !show);
+  if (show) {
+    const [, , w, h] = skipPlate, size = Math.max(w, h) / 16, pad = size / 2;
+    svg.setAttribute("viewBox", `${-pad} ${-pad} ${w + 2 * pad} ${h + 2 * pad + size * 1.2}`);
+    svg.append(skipEl("rect", { x: 0, y: 0, width: w, height: h, rx: size / 4, class: "skipbed", "stroke-width": size / 10 }));
+    const front = skipEl("text", { x: w / 2, y: h + pad + size * 0.6, "text-anchor": "middle", "dominant-baseline": "central",
+      "font-size": size * 0.8, class: "skipfront" });
+    front.textContent = "Front"; svg.append(front);
+    for (const o of mapped) {
+      const [x, y, rw, rh] = o.map.rect, pts = o.map.points;
+      const g = skipEl("g", {}); g.dataset.obj = o.id;
+      const shape = pts && pts.length > 2 ? skipEl("polygon", { points: pts.map(p => p.join(",")).join(" ") })
+        : skipEl("rect", { x, y, width: rw, height: rh });
+      shape.setAttribute("stroke-width", size / 12);
+      shape.setAttribute("class", "skipshape" + (o.skipped ? " gone" : "") + (skipPick.has(o.id) ? " sel" : "") + (o.current && !o.skipped ? " current" : ""));
+      g.append(shape);
+      if (o.skipped) for (const [a, b, c, d] of [[x, y, x + rw, y + rh], [x + rw, y, x, y + rh]])
+        g.append(skipEl("line", { x1: a, y1: b, x2: c, y2: d, class: "skipcross", "stroke-width": size / 12 }));
+      const t = skipEl("text", { x: x + rw / 2, y: y + rh / 2, "text-anchor": "middle", "dominant-baseline": "central",
+        "font-size": size, class: "skipnum" });
+      t.textContent = o.n; t.style.pointerEvents = "none";
+      g.append(t);
+      if (!o.skipped) { g.style.cursor = "pointer"; g.onclick = () => toggleSkip(o.id); }
+      svg.append(g);
+    }
+  }
+  const list = $("skiplist"); list.textContent = "";
+  for (const o of objs) {
+    const row = document.createElement("button");
+    row.className = "btn"; row.dataset.obj = o.id; row.style.textAlign = "left";
+    row.textContent = skipName(o) + (o.skipped ? " — skipped" : o.current ? " — printing now" : "") + (skipPick.has(o.id) ? " ✓ skip" : "");
+    if (skipPick.has(o.id)) row.classList.add("skippick");
+    row.disabled = o.skipped; if (!o.skipped) row.onclick = () => toggleSkip(o.id);
+    list.append(row);
+  }
+  const n = skipPick.size, all = n > 0 && n >= left.length;
+  $("skipgo").textContent = all ? "That is every piece left — use Stop" : `Skip ${n} piece${n === 1 ? "" : "s"}`;
+  $("skipgo").disabled = n === 0 || all;
+  $("skipgo").hidden = left.length < 2;  // nothing to choose: the note says why, no "Skip 0 objects"
+}
+function toggleSkip(id) {
+  const o = skipObjs.find(x => x.id === id);
+  if (!o || o.skipped) return;
+  skipPick.has(id) ? skipPick.delete(id) : skipPick.add(id);
+  paintSkip();
+}
+$("skipobj").onclick = async () => {
+  skipPick = new Set(); skipObjs = []; skipPlate = null;
+  $("skipnote").hidden = true;
+  try {
+    const r = await rpc("print_objects", {});
+    skipObjs = r.objects || []; skipPlate = r.plate || null;
+    $("skipnote").textContent = r.note || ""; $("skipnote").hidden = !r.note;
+  } catch (e) { $("skipnote").textContent = e.message; $("skipnote").hidden = false; }
+  paintSkip(); $("skipsheet").hidden = false;
+};
+$("skipgo").onclick = () => {
+  const picked = skipObjs.filter(o => skipPick.has(o.id)), objects = picked.map(o => o.id);
+  if (!objects.length) return;
+  const names = picked.map(skipName).join(", ").replace(/, ([^,]*)$/, " and $1");
+  act(async () => ask(`Skip ${names}? They stop printing now and cannot be brought back.`,
+    await rpc("prepare_skip_objects", { objects }), "Yes, skip", true,
+    t => act(async () => { await rpc("confirm_skip_objects", { token: t, idempotency_key: key() }); $("skipsheet").hidden = true; },
+      `${objects.length} object${objects.length === 1 ? "" : "s"} skipped`)));
+};
 $("cno").onclick = () => { $("confirm").hidden = true; onYes = null; const f = offNo; offNo = null; if (f) f(); };
 // A tap on the dark backdrop closes a sheet (and cancels a pending confirmation); the key sheet stays until saved.
 for (const sh of document.querySelectorAll(".sheet")) sh.addEventListener("click", e => {
@@ -1865,6 +1966,7 @@ async function loadPnInfo() {
 // The printer to start on: the last one used if it is free, else the first free one, else the last used, else the shown one.
 // printer_info is asked only for the candidates needed, last used first, so a free first pick costs one call.
 async function pnDefaultPrinter(among = PRINTERS) {
+  if (among.includes(PRINTER)) return PRINTER;  // one shared current printer: Print now follows the selector, a busy one just queues
   let last = ""; try { last = localStorage.getItem("pygmy_last_printer") || ""; } catch (e) {}
   if (!among.includes(last)) last = "";
   for (const a of last ? [last, ...among.filter(x => x !== last)] : among) {
@@ -1933,7 +2035,8 @@ $("pnspools").onchange = e => {
   paintSteps();
 };
 $("pnprinter").onchange = () => {
-  PN.printer = $("pnprinter").value; PN.info = null; PN.slots = [];  // the panel stays open: the slice waits for it to close
+  const v = $("pnprinter").value; selectPrinter(v);  // shared current printer: the other tabs follow
+  PN.printer = v; PN.info = null; PN.slots = [];  // the panel stays open: the slice waits for it to close
   paintPrinterOptions(); paintSteps(); loadPnInfo(); loadQueue();
 };
 async function loadStep2() {
@@ -2130,7 +2233,7 @@ let pnFetching = false;  // a second paste/Enter during a fetch must not reset t
 async function pnFetch(text) {
   if (pnFetching) return;
   const url = pnLink(text);
-  $("pnlinknote").hidden = !!url || !String(text).trim();
+  pnLinkNote(url ? "" : pnLinkProblem(text));
   if (!url) return;
   pnFetching = true;
   try {
@@ -2149,7 +2252,7 @@ async function pnFetch(text) {
     $("pnurl").value = ""; paintPorca();
     pnProgress("Fetching…");
     paintSteps();
-  } catch (e) { pnProgress(""); toast(e.message); }
+  } catch (e) { pnProgress(""); pnLinkNote(e.message); toast(e.message); }
   finally { pnFetching = false; }
 }
 $("porca").onclick = async () => {
@@ -2165,7 +2268,7 @@ $("pnurl").addEventListener("paste", e => {
   const d = e.clipboardData, text = d ? d.getData("text/uri-list") + " " + d.getData("text/plain") + " " + d.getData("URL") : "";
   const link = pnLink(text);
   if (link) { e.preventDefault(); $("pnurl").value = link; pnFetch(link); }
-  else $("pnlinknote").hidden = !text.trim();
+  else pnLinkNote(pnLinkProblem(text));
 });
 $("pnurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); pnFetch($("pnurl").value); } });
 
@@ -2173,6 +2276,14 @@ $("pnurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.prevent
 document.addEventListener("gesturestart", e => e.preventDefault());
 // Links copied from the site apps may arrive only as a URL item or inside share text: pick the link out.
 const pnLink = t => (String(t).match(/https:\/\/(www\.)?(printables|thingiverse)\.com\/\S+/) || [""])[0];
+// Why a pasted text is not a usable link (empty string = nothing to say). No site is named.
+function pnLinkProblem(t) {
+  t = String(t).trim();
+  if (!t) return "";
+  return /^https?:\/\/[^\s\/]+\.[^\s\/]+/i.test(t) ? "This link isn't supported: paste a Printables link, or download the file and use Upload file."
+    : "That doesn't look like a link";
+}
+function pnLinkNote(msg) { const n = $("pnlinknote"); n.textContent = msg; n.hidden = !msg; }
 const asked = new Set();
 function answer(r) {
   // A plate question gets the plate list; anything else stays free text.
@@ -2529,7 +2640,7 @@ $("pnready").onclick = async e => {
 async function loadQueue() {
   loadReady();
   const p = PN.printer || PRINTER;
-  $("queuename").textContent = nameOf(p);
+  $("queuename").textContent = nameOf(p); $("pnpname").textContent = nameOf(p);
   try {
     const jobs = (await rpc("queue_list", { printer: p })).jobs;
     $("queuelist").innerHTML = jobs.length ? jobs.map((j, i) => `<div class="file"><img data-qt="${j.file_id}" alt="" hidden style="width:48px;height:48px;border-radius:8px;object-fit:contain;background:#000;flex:none;margin-right:10px"><span style="flex:1;min-width:0"><b>${i + 1}. ${esc(j.name.replace(/\.gcode\.3mf$/, ""))}</b>
@@ -2653,7 +2764,7 @@ async function showPrinters() {
       `<div class="prow found"><span class="prn"><span><b>${esc(foundTitle(p))}</b><span class="online">${esc(p.brand ? p.brand + " " + p.model_name : p.model_name)} · ${esc(p.ip)}</span></span></span><button class="btn primary" data-act="addfound" data-i="${i}">Add</button></div>`).join("") : "";
   }).catch(() => {});
 }
-$("pick").onclick = showPrinters;
+$("pick").onclick = $("pnpick").onclick = showPrinters;
 $("printers").onclick = async e => {
   const act = e.target.dataset.act;
   if (e.target.classList.contains("psel")) {

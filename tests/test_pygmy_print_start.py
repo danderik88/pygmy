@@ -144,7 +144,7 @@ class PrintStartTest(unittest.TestCase):
 
     def test_prepare_refuses_file_for_another_printer_model(self):
         file_id = self.upload(model="Bambu Lab A1 mini")["file_id"]
-        with self.assertRaisesRegex(server.ToolError, "modello"):
+        with self.assertRaisesRegex(server.ToolError, "sliced for the Bambu Lab A1 mini"):
             self.prepare(file_id)
 
     def test_prepare_refuses_wrong_nozzle_filament_or_ams(self):

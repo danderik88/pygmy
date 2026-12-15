@@ -19,7 +19,7 @@ class AppHtml(unittest.TestCase):
         self.assertIn("Link · Printables", PAGE)
         self.assertIn("function pnFetch(", PAGE)
         self.assertRegex(PAGE, r'\$\("pnurl"\)\.addEventListener\("keydown",[^\n]*\n?[^\n]*pnFetch')
-        self.assertIn("Paste a Printables link, or use Upload", PAGE)
+        self.assertIn("This link isn't supported: paste a Printables link, or download the file and use Upload file.", PAGE)
 
     def test_orca_cad_survives_a_fetch_and_fetch_is_single_flight(self):
         self.assertIn('($("pnurl").value.trim() || PN.url)', PAGE)

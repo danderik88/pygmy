@@ -348,6 +348,7 @@ def to_snapshot(raw, firmware_version=None, model=None):
     return {
         "state": raw.get("gcode_state"),
         "subtask_name": raw.get("subtask_name"),
+        "s_obj": raw.get("s_obj"),  # ids the printer says were skipped (when it reports them)
         "progress": float(progress) if progress is not None else None,
         "remaining_time": raw.get("mc_remaining_time"),
         "layer_num": raw.get("layer_num"),

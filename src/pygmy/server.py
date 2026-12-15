@@ -69,6 +69,10 @@ SLICE_WAKE = threading.Event()
 PHOTOS = {}
 # (printer, job) -> {"png": base64|None, "name": job}: the app polls this on the Status tab, one fetch per job.
 PREVIEWS = {}
+# (printer, job) -> (objects, png, note) of the Bambu job: read once from the file, dropped when the printer's job changes.
+OBJECTS_CACHE = {}
+# (printer, job) -> ids Pygmy sent to skip; merged with what the printer reports (s_obj).
+SKIPPED = {}
 MAX_BODY = 1 << 20
 MAX_UPLOAD = 100 << 20
 MAX_METADATA = 8 << 20
@@ -170,6 +174,8 @@ def track_plate(alias, state, name=None):
     prev, LAST_STATE[alias] = LAST_STATE.get(alias), state
     if prev == state:
         return
+    if not (prev in ("RUNNING", "PAUSE") and state in ("RUNNING", "PAUSE")):
+        forget_objects(alias)  # a print run starts or ends: its object list and skipped ids are over
     if state in ENDED and prev in (None, "PREPARE", "RUNNING", "PAUSE"):
         finish_print(alias, "ok" if state == "FINISH" else "failed", name)  # Klipper states map to the same words
     if prev is None:
@@ -1440,7 +1446,7 @@ def start_klipper(link, name, data):
             with zipfile.ZipFile(io.BytesIO(data)) as z:
                 data = preview.klipper_gcode(z.read(f"Metadata/plate_{plate}.gcode"), images)
         except KeyError:
-            raise ftps.UploadError("il 3MF non contiene G-code: affettalo per questa stampante") from None
+            raise ftps.UploadError("This 3MF has no G-code: slice it for this printer") from None
         name = name.removesuffix(".3mf").removesuffix(".gcode") + ".gcode"
     try:
         link.upload(name, data)
@@ -1767,23 +1773,383 @@ def _job_stem(name):
     return re.sub(r"\.gcode\.3mf$|\.3mf$|\.gcode$", "", name or "", flags=re.IGNORECASE).lower()
 
 
-def bambu_preview(alias, job):
-    """The plate image Pygmy stored for this job, if Pygmy started the print that is running; else None."""
+def _job_library_file(alias, job):
+    """The stored 3MF of the print running now when Pygmy started it (bytes), else None.
+
+    A print request names its plates; a start straight from prepare/confirm_print_start (app, agent) has only
+    its prints row."""
+    if not job:
+        return None
+    candidates = []
     row = DB.execute("SELECT file_id, plates, file_name FROM print_requests "
                      "WHERE printer=? AND status='started' ORDER BY id DESC LIMIT 1", (alias,)).fetchone()
-    if row is None or not job:
-        return None
-    file_id, plates, file_name = row
-    ids = json.loads(plates) if plates else ([file_id] if file_id is not None else [])
-    for fid in ids:
+    if row is not None:
+        file_id, plates, file_name = row
+        candidates += [(fid, file_name) for fid in (json.loads(plates) if plates else ([file_id] if file_id is not None else []))]
+    row = DB.execute("SELECT file_id, name FROM prints WHERE printer=? AND closed=0 AND file_id IS NOT NULL "
+                     "ORDER BY id DESC LIMIT 1", (alias,)).fetchone()
+    if row is not None and str(row[0]).isdigit():
+        candidates.append((int(row[0]), row[1]))
+    for fid, file_name in candidates:
         up = DB.execute("SELECT name FROM uploads WHERE file_id=?", (fid,)).fetchone()
         if _job_stem(up[0] if up else file_name) != _job_stem(job):
             continue
         try:
-            return _thumb_of_3mf(library.read(fid))
+            return library.read(fid)
         except OSError:
-            return None
+            continue
     return None
+
+
+def bambu_preview(alias, job):
+    """The plate image Pygmy stored for this job, if Pygmy started the print that is running; else None."""
+    data = _job_library_file(alias, job)
+    return None if data is None else _thumb_of_3mf(data)
+
+
+# Which ids the printer takes (proven on a real A1 mini file, skip_cubes.gcode.3mf, 2026-12-15): a Bambu/Orca
+# .gcode.3mf numbers each object twice. Metadata/plate_N.json bbox_objects "id" (154/155/156) is the slicer's own
+# number and appears nowhere in the G-code. Metadata/slice_info.config <object identify_id> (99/119/139) is the one in
+# the G-code: header "; model label id: 99,119,139" and "; start printing object, unique label id: 99" around each
+# object's M624/M625 block, and the M624 argument is base64 of a 64-bit mask whose bit k is the k-th id of that header
+# list (99 -> AQAA.. = 1, 119 -> 2, 139 -> 4); so the firmware resolves obj_list through those label ids, and a
+# plate-json id would match nothing (or another object). Published protocol notes (bambu-printer-manager's MQTT
+# reference) also take obj_list from slice_info identify_id, paired to bbox_objects by position in the list.
+# Pairing rule, checked on that file and on a real 3-part print (bbox ids 72/73/74, labels 8/12/16): the plate's
+# slice_info rows and bbox_objects come in the same order with the same names, and the G-code label list (when read)
+# holds the same ids; the G-code extrusions of label 99/119/139 lie inside bbox 154/155/156 respectively.
+# Anything that does not line up is refused rather than guessed.
+OBJECTS_MISMATCH = "Can't match the objects of this file to the printer's list: skipping could remove the wrong piece"
+
+
+class ObjectsMismatch(Exception):
+    """The plate's bbox_objects and its slice_info identify_ids do not pair up one to one."""
+
+
+def _bbox_objects(text):
+    """Objects of one Metadata/plate_N.json (bytes or str): [{id, label, n, bbox, polygon, skipped, current}], [] when none.
+
+    id here is still the plate-json number; _with_printer_ids swaps in the id the printer uses."""
+    try:
+        listed = json.loads(text).get("bbox_objects")
+    except (ValueError, AttributeError):
+        return []
+    objects = []
+    for o in listed if isinstance(listed, list) else []:
+        if not isinstance(o, dict) or type(o.get("id")) is not int:
+            continue
+        box = o.get("bbox")
+        ok = isinstance(box, list) and len(box) == 4 and all(type(v) in (int, float) for v in box)
+        n = len(objects) + 1
+        name = o.get("name")
+        objects.append({"id": str(o["id"]), "name": name if isinstance(name, str) else None,
+                        "label": name if isinstance(name, str) and name else f"Object {n}", "n": n,
+                        "bbox": list(box) if ok else None, "polygon": None, "skipped": False, "current": False})
+    return objects
+
+
+def _slice_objects(text, plate):
+    """[(identify_id, name)] of plate `plate` in Metadata/slice_info.config, in file order; ObjectsMismatch when unreadable."""
+    import xml.etree.ElementTree as ET
+    try:
+        root = ET.fromstring(text)
+    except (ET.ParseError, TypeError, ValueError) as err:
+        raise ObjectsMismatch("slice_info.config unreadable") from err
+    found = []
+    for p in root.iter("plate"):
+        index = [m.get("value") for m in p.findall("metadata") if m.get("key") == "index"]
+        if index == [str(plate)]:
+            found.append([(o.get("identify_id"), o.get("name")) for o in p.findall("object")])
+    if len(found) != 1:
+        raise ObjectsMismatch(f"plate {plate} not once in slice_info.config")
+    return found[0]
+
+
+def _gcode_label_ids(head):
+    """The ids of the G-code header line "; model label id: 99,119,139" (first 64 KB), or None when there is none."""
+    m = re.search(rb"^; model label id: ([0-9,]*)\r?$", head[:65536], re.M)
+    return None if m is None else [x.decode() for x in m[1].split(b",") if x]
+
+
+def _with_printer_ids(objects, slice_text, plate, labels=None):
+    """objects (from _bbox_objects) with id = the identify_id the printer uses; ObjectsMismatch unless they pair up.
+
+    Pairs by position; every pair must have the same name, every identify_id be a distinct number, and the G-code
+    label list (when given) hold exactly those ids in that order."""
+    if not objects:
+        return objects
+    if slice_text is None:
+        raise ObjectsMismatch("no slice_info.config")
+    rows = _slice_objects(slice_text, plate)
+    if len(rows) != len(objects):
+        raise ObjectsMismatch("object counts differ")
+    ids = []
+    for o, (ident, name) in zip(objects, rows):
+        if not (isinstance(ident, str) and re.fullmatch(r"[0-9]{1,9}", ident)) or name != o["name"]:
+            raise ObjectsMismatch("objects do not pair up")
+        ids.append(str(int(ident)))
+    if len(set(ids)) != len(ids) or (labels is not None and labels != ids):
+        raise ObjectsMismatch("ids do not agree")
+    return [{k: v for k, v in o.items() if k != "name"} | {"id": i} for o, i in zip(objects, ids)]
+
+
+def objects_of_3mf(data):
+    """(objects, png) of the sliced plate of a .gcode.3mf: bbox_objects of its plate_N.json with the printer's ids from
+    slice_info.config (and the G-code labels), and the plate picture. ObjectsMismatch when those do not pair up."""
+    objects = []
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            plate = sliced_plate(data)
+            objects = _bbox_objects(archive.read(f"Metadata/plate_{plate}.json"))
+            names = archive.namelist()
+            info = archive.read("Metadata/slice_info.config") if "Metadata/slice_info.config" in names else None
+            labels = None
+            if f"Metadata/plate_{plate}.gcode" in names:
+                with archive.open(f"Metadata/plate_{plate}.gcode") as g:
+                    labels = _gcode_label_ids(g.read(65536))
+            objects = _with_printer_ids(objects, info, plate, labels)
+    except (KeyError, zipfile.BadZipFile, zlib.error, OSError, NotImplementedError, RuntimeError):
+        objects = []
+    return objects, _thumb_of_3mf(data)
+
+
+def _objects_from_printer(link, path, pin):
+    """(objects, png) of a printer file: its plate_N.json files and pictures, and Metadata/slice_info.config.
+
+    slice_info.config comes after the plate G-code in the files OrcaSlicer writes, so the read goes through the G-code
+    (not kept) and stops once slice_info.config is in; a file laid out otherwise is read whole."""
+    gcode = re.compile(r"Metadata/plate_(\d+)\.gcode")
+    walk = ftps.ZipWalk(keep=lambda n: re.fullmatch(r"Metadata/plate_\d+\.(json|png)|Metadata/slice_info\.config", n)
+                        is not None, stop_at=lambda n: False)
+
+    def enough(block):
+        walk.feed(block)
+        return "Metadata/slice_info.config" in walk.kept
+
+    data, stopped = ftps.read_until(link.host, link.access_code, path, enough, check_cert=pin)
+    plates = [int(m[1]) for n in walk.names if (m := gcode.fullmatch(n))]
+    if not stopped or len(plates) != 1:
+        if not zipfile.is_zipfile(io.BytesIO(data)):
+            raise UnreadableCopy(path)
+        return objects_of_3mf(data)
+    num = plates[0]
+    text, png = walk.kept.get(f"Metadata/plate_{num}.json"), walk.kept.get(f"Metadata/plate_{num}.png")
+    objects = _bbox_objects(text) if text is not None else []
+    return (_with_printer_ids(objects, walk.kept["Metadata/slice_info.config"], num),
+            base64.b64encode(png).decode() if png is not None and len(png) < 2_000_000 else None)
+
+
+class UnreadableCopy(Exception):
+    """The printer sent bytes that are not a 3MF (a real A1 answers some files with zeros)."""
+
+
+def _objects_note(objects):
+    if not objects:
+        return "This file has no object list: turn on Label objects in the slicer, slice again and print that file"
+    if len(objects) == 1:
+        return "This plate has a single object: nothing to skip, use Stop to end the print"
+    return None
+
+
+def bambu_objects(alias, job):
+    """(objects, png, note) of the Bambu job printing now: Pygmy's library copy first, else a partial read of the printer's file.
+
+    Cached per (printer, job); a read that failed is not cached."""
+    key = (alias, job)
+    if key in OBJECTS_CACHE:
+        return OBJECTS_CACHE[key]
+    pretty = app_names_models()[0].get(alias, alias)
+    try:
+        data = _job_library_file(alias, job)
+        if data is not None:
+            objects, png = objects_of_3mf(data)
+        else:
+            objects, png = _objects_from_job_file(alias, job, pretty)
+    except ftps.NotFoundError:
+        return [], None, f"Could not find {job} on {pretty} or in Pygmy's library, so its objects are unknown"
+    except UnreadableCopy:
+        return [], None, (f"{pretty} sent an unreadable copy of {job}, so its objects are unknown. "
+                          "Start it from Pygmy next time and the list comes from Pygmy's copy")
+    except ftps.FtpError as err:
+        return [], None, f"Could not read {job} from {pretty}: {err}"
+    except ToolError as err:
+        return [], None, str(err)
+    except ObjectsMismatch:
+        objects, png = None, None
+    result = ([], None, OBJECTS_MISMATCH) if objects is None else (objects, png, _objects_note(objects))
+    OBJECTS_CACHE[key] = result
+    return result
+
+
+def _objects_from_job_file(alias, job, pretty):
+    """Objects of the job's file on the printer, under its FTPS lock; ftps.NotFoundError when it is nowhere."""
+    link = link_of(alias)
+    pin = lambda der: check_fingerprint(link.fingerprint_dir, f"{alias}-ftp", der)  # noqa: E731
+    names = (f"{job}.gcode.3mf", f"{job}.3mf")
+    listing, _error, _reading = _printer_files_state(alias)
+    if listing is not None:
+        paths = [f["path"] for f in listing if f["name"] in names and f.get("path") and f.get("on_printer")]
+    else:  # no listing yet: ask the printer for the file itself
+        paths = [p for n in names for p in (n, f"cache/{n}")]
+    lock = ftps_lock(alias)
+    if not lock.acquire(timeout=FTPS_WAIT):
+        raise ToolError(f"{pretty} is busy reading its files, try again in a moment")
+    try:
+        for path in paths:
+            try:
+                return _objects_from_printer(link, path, pin)
+            except ftps.NotFoundError:
+                continue
+    finally:
+        lock.release()
+    raise ftps.NotFoundError(job)
+
+
+def _klipper_objects(status):
+    """Unified objects from MoonrakerLink.print_objects()."""
+    objects = []
+    for o in status["objects"]:
+        polygon = [[p[0], p[1]] for p in o.get("polygon") or [] if isinstance(p, list) and len(p) >= 2
+                   and all(type(v) in (int, float) for v in p[:2])] or None
+        center = o.get("center")
+        if polygon:
+            xs, ys = [p[0] for p in polygon], [p[1] for p in polygon]
+            bbox = [min(xs), min(ys), max(xs), max(ys)]
+        elif isinstance(center, list) and len(center) >= 2 and all(type(v) in (int, float) for v in center[:2]):
+            bbox = [center[0] - 5, center[1] - 5, center[0] + 5, center[1] + 5]
+        else:
+            bbox = None
+        objects.append({"id": o["name"], "label": o["name"], "n": len(objects) + 1, "bbox": bbox, "polygon": polygon,
+                        "skipped": o["name"] in status["excluded_objects"], "current": o["name"] == status["current_object"]})
+    return objects
+
+
+def forget_objects(alias):
+    """Drop the object list and the skipped ids of a printer: a new print run starts from zero (a reprint keeps the job name)."""
+    for store in (OBJECTS_CACHE, SKIPPED):
+        for key in [k for k in list(store) if k[0] == alias]:
+            store.pop(key, None)
+
+
+def read_objects(alias, link, snapshot, pretty, with_image=True):
+    """(objects, png, note) of the print running now, skipped flags merged. Never raises."""
+    job = snapshot.get("subtask_name")
+    klipper = isinstance(link, MoonrakerLink)
+    if snapshot.get("state") not in ("RUNNING", "PAUSE") or not (job or klipper):
+        return [], None, f"Nothing is printing on {pretty}"
+    objects, png, note = [], None, None
+    try:
+        if klipper:
+            status = link.print_objects()
+            if status is None:
+                note = f"{pretty} has no [exclude_object] section in its Klipper config"
+            else:
+                objects = _klipper_objects(status)
+                note = None if objects else "This file has no object labels: slice it with Label objects on"
+                with link.lock:
+                    filename = (link.raw.get("print_stats") or {}).get("filename")
+                try:
+                    thumb = link.thumbnail(filename) if filename and with_image else None
+                except Exception:  # noqa: BLE001 - the picture is optional, the list is not
+                    thumb = None
+                png = base64.b64encode(thumb).decode() if thumb else None
+        else:
+            objects, png, note = bambu_objects(alias, job)
+            gone = set(SKIPPED.get((alias, job), ())) | {str(int(i)) for i in snapshot.get("s_obj") or []
+                                                            if type(i) is int or (isinstance(i, str) and re.fullmatch(r"[0-9]{1,9}", i))}
+            objects = [{**o, "skipped": o["id"] in gone} for o in objects]
+    except (urllib.error.URLError, OSError, ValueError) as err:
+        objects, png, note = [], None, f"Could not read the objects from {pretty}: {err}"
+    except Exception as err:  # noqa: BLE001 - a list is never worth an error
+        traceback.print_exc()
+        objects, png, note = [], None, f"Could not read the objects from {pretty} ({type(err).__name__})"
+    return objects, png, note
+
+
+# Plate coordinates, proven on a real A1 mini file (skip_cubes.gcode.3mf, 3 cubes, 2026-12-15):
+# bbox_objects of Metadata/plate_N.json are millimetres in bed coordinates, origin at the bed's front-left corner,
+# X to the right, Y toward the back (printable_area 0x0..180x180). Evidence: (1) the bboxes equal the 3MF item
+# translations (147.6,112 / 147.6,68 / 103.6,90) +-10 mm; (2) the G-code extrusions inside each object's
+# M624..M625 block span X137.8-157.4 Y102.2-121.8 (first), Y58.2-77.8 (second), X93.8-113.4 Y80.2-99.8 (third),
+# in the same order as bbox_objects, unmirrored; (3) Metadata/top_1.png (512 px over 180 mm, looking down, front
+# edge at the image bottom) draws the cubes at x px 391/391/266 and top y px 165/290/227 = (180 - y1) * 2.84.
+# Klipper (exclude_object polygons, axis limits) uses the same machine coordinates: Y grows toward the back.
+# So on a map seen from above with the front at the bottom: map_x = x - bed_x0, map_y = bed_y1 - y.
+
+def plate_place(bbox, bed, around):
+    """(map rect [x, y, w, h], words) of one object.
+
+    bbox: [x0, y0, x1, y1] in bed mm (front-left origin, Y toward the back). bed: [x0, y0, x1, y1] drawn as the map,
+    its top-left at (0, 0) with the front edge at the bottom. around: [x0, y0, x1, y1], the range of every object's
+    centre; words say where this object sits within it ("back right", "middle left", "front", "centre"), so copies
+    with one name can be told apart."""
+    x0, y0, x1, y1 = bbox
+    rect = [round(x0 - bed[0], 2), round(bed[3] - y1, 2), round(x1 - x0, 2), round(y1 - y0, 2)]
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+
+    def side(v, lo, hi, low, high):
+        span = hi - lo
+        if span < 1:
+            return None  # every object at the same height on this axis: the axis says nothing
+        mid = (lo + hi) / 2
+        return "middle" if abs(v - mid) <= span / 6 else (high if v > mid else low)
+    depth, width = side(cy, around[1], around[3], "front", "back"), side(cx, around[0], around[2], "left", "right")
+    words = " ".join(w for w in (depth, width) if w) or "centre"
+    return rect, ("centre" if words == "middle middle" else words)
+
+
+def plate_map(objects, bed):
+    """objects with "map" ({"rect", "points"}) and "where", plus the box drawn: the bed, else the objects' extent."""
+    boxed = [o for o in objects if o.get("bbox")]
+    if not boxed:
+        return objects, None
+    if bed is None:  # bed size unknown: the objects' extent with a margin, still front at the bottom
+        bed = [min(o["bbox"][0] for o in boxed) - 10, min(o["bbox"][1] for o in boxed) - 10,
+               max(o["bbox"][2] for o in boxed) + 10, max(o["bbox"][3] for o in boxed) + 10]
+    centres = [((o["bbox"][0] + o["bbox"][2]) / 2, (o["bbox"][1] + o["bbox"][3]) / 2) for o in boxed]
+    around = [min(c[0] for c in centres), min(c[1] for c in centres), max(c[0] for c in centres), max(c[1] for c in centres)]
+    out = []
+    for o in objects:
+        if not o.get("bbox"):
+            out.append({**o, "map": None, "where": None})
+            continue
+        rect, words = plate_place(o["bbox"], bed, around)
+        points = [[round(p[0] - bed[0], 2), round(bed[3] - p[1], 2)] for p in o["polygon"]] if o.get("polygon") else None
+        out.append({**o, "map": {"rect": rect, "points": points}, "where": words})
+    return out, [0, 0, round(bed[2] - bed[0], 2), round(bed[3] - bed[1], 2)]
+
+
+def bed_of_printer(alias, link, snapshot):
+    """[x0, y0, x1, y1] of the printer's bed in mm, or None: Klipper from its axis limits, Bambu from its model."""
+    axes = snapshot.get("axes") if isinstance(link, MoonrakerLink) else None
+    if axes:
+        lo, hi = axes.get("min") or [], axes.get("max") or []
+        if len(lo) >= 2 and len(hi) >= 2 and all(type(v) in (int, float) for v in (*lo[:2], *hi[:2])) and hi[0] > 0 < hi[1]:
+            return [max(0, lo[0]), max(0, lo[1]), hi[0], hi[1]]
+        return None
+    try:
+        added = onboard.load_store(store_path()).get(alias) or {}
+    except KeyError:  # no STATE_DIRECTORY
+        added = {}
+    return onboard.bed_of(added.get("model") or onboard.model_from_serial(getattr(link, "serial", None)))
+
+
+def tool_print_objects(args):
+    """Objects of the print running now (id, label, footprint, skipped), with the plate picture. Never raises for a missing list."""
+    printer_id(args)
+    alias = args["printer"]
+    link = link_of(alias)
+    pretty = app_names_models()[0].get(alias, alias)
+    snapshot = link.snapshot()
+    if snapshot.get("state") not in ("RUNNING", "PAUSE"):
+        forget_objects(alias)  # no print running: whatever was cached belongs to a finished run
+    job = snapshot.get("subtask_name")
+    for store in (OBJECTS_CACHE, SKIPPED):
+        for key in [k for k in list(store) if k[0] == alias and k[1] != job]:
+            store.pop(key, None)  # the job changed
+    objects, png, note = read_objects(alias, link, snapshot, pretty)
+    objects, plate = plate_map(objects, bed_of_printer(alias, link, snapshot) if objects else None)
+    return as_text({"objects": objects, "plate": plate, "image": png, "note": note})
 
 
 def tool_print_preview(args):
@@ -1815,7 +2181,7 @@ def tool_print_preview(args):
 
 def upload_file(name, data):
     if not re.fullmatch(r"[\w.-]{1,120}\.gcode\.3mf", name):
-        raise ToolError("Nome file non valido: lettere, numeri, . _ - e finale .gcode.3mf")
+        raise ToolError("Invalid file name: use letters, numbers, . _ - and end with .gcode.3mf")
     facts = inspect_3mf(data)
     with DB:
         DB.execute("INSERT OR IGNORE INTO settings (printer, key, value) SELECT '', 'file_seq', COALESCE(MAX(file_id), 0) FROM uploads")
@@ -2112,23 +2478,26 @@ def token_filaments(params):
     return plate_filaments(upload_filaments(params["file_id"]), load_upload(params["file_id"]), None)
 
 
-def file_fits(profile, upload, raw):
+def file_fits(profile, upload, raw, alias=None):
     """Model and mounted nozzle of a sliced file against a printer: None if it fits, else the reason."""
     expected = profile.get("slicer_model")
     # OrcaSlicer's MyKlipper presets write "Generic Klipper Printer" in the file for our "Other Klipper printer"
     same = upload["model"] == expected or (expected, upload["model"]) == ("Other Klipper printer", "Generic Klipper Printer")
     if not expected or not same:
-        return f"file affettato per il modello {upload['model']}, serve {expected}"
+        short = lambda m: str(m).removeprefix("Bambu Lab ")
+        an = lambda m: ("an " if short(m)[:1].upper() in "AEIOU" else "a ") + short(m)
+        return (f"this file was sliced for the {upload['model']}, but {alias or 'this printer'} is a {expected}. "
+                f"Slice it again for the {short(expected)} or pick a printer that is {an(upload['model'])}.")
     if profile.get("kind") == "moonraker":
         return None  # Klipper: no MQTT nozzle to compare
     mounted = (raw.get("nozzles") or [{}])[0].get("nozzle_diameter")
     if mounted != upload["nozzle"]:
-        return f"ugello montato {mounted}, il file richiede {upload['nozzle']}"
+        return f"a {mounted} nozzle is mounted, but the file needs a {upload['nozzle']} nozzle"
     return None
 
 
-def check_compatible(profile, upload, raw, color=None, file_id=None, filaments=None):
-    reason = file_fits(profile, upload, raw)
+def check_compatible(profile, upload, raw, color=None, file_id=None, filaments=None, alias=None):
+    reason = file_fits(profile, upload, raw, alias)
     if reason:
         return reason
     if profile.get("kind") == "moonraker":
@@ -2157,7 +2526,7 @@ def check_compatible(profile, upload, raw, color=None, file_id=None, filaments=N
         return None
     loaded = (raw.get("vt_tray") or [{}])[0].get("tray_type")
     if loaded != upload["filament"]:
-        return f"filamento caricato {loaded}, il file richiede {upload['filament']}"
+        return f"{loaded or 'no filament'} is loaded, but the file needs {upload['filament']}"
     return None
 
 
@@ -2557,7 +2926,7 @@ def tool_printer_info(args):
                     "user_processes": sorted(user_preset_pools(alias)[2]),
                     "default_process": default_process_of(alias)},
         **({"options": options} if options else {}),
-        **({"fits": file_fits(load_profile(alias), load_upload(file_id), raw)} if file_id is not None else {}),
+        **({"fits": file_fits(load_profile(alias), load_upload(file_id), raw, alias)} if file_id is not None else {}),
     })
 
 
@@ -2609,7 +2978,7 @@ def start_sheet(alias, pid, upload, color, file_id, params, slot=None, filaments
         profile = load_profile(alias)
         if slot:
             pick_slot(slot, file_id, raw)
-        reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, file_id, list(filaments)) or plate_mismatch(alias, upload)
+        reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, file_id, list(filaments), alias) or plate_mismatch(alias, upload)
         if reason:
             raise ToolError(f"Can't start on {alias}: {reason}")
         jpeg = snapshot_jpeg(pid)
@@ -3314,22 +3683,90 @@ def tool_dismiss_spaghetti(args):
     return as_text({"printer": args["printer"], "spaghetti": "dismissed until this print ends"})
 
 
+KLIPPER_NAME = re.compile(r"[A-Za-z0-9_.\-]{1,128}")  # what slicers write; no space, newline or ; can reach a gcode line
+
+
+def skip_check(alias, ids, read=None):
+    """(ids, labels, total) to skip after every check, or ToolError. labels is None when the printer's list is unknown (Bambu only)."""
+    link = link_of(alias)
+    pretty = app_names_models()[0].get(alias, alias)
+    klipper = isinstance(link, MoonrakerLink)
+    snapshot = link.snapshot()
+    ids = list(dict.fromkeys(ids))
+    objects, _png, note = read or read_objects(alias, link, snapshot, pretty, with_image=False)
+    if not objects:
+        if klipper or snapshot.get("state") not in ("RUNNING", "PAUSE") or note == OBJECTS_MISMATCH:
+            raise ToolError(note or f"Nothing is printing on {pretty}")
+        for i in ids:
+            if not re.fullmatch(r"[0-9]{1,9}", i):
+                raise ToolError(f"{pretty} has no object {i} in this print")
+        return ids, None, 0
+    by_id = {o["id"]: o for o in objects}
+    for i in ids:
+        if i not in by_id:
+            raise ToolError(f"{pretty} has no object {i} in this print")
+        if by_id[i]["skipped"]:
+            raise ToolError(f"{by_id[i]['label']} is already skipped")
+    if set(ids) >= {o["id"] for o in objects if not o["skipped"]}:
+        raise ToolError("It would stop the whole print: use Stop instead")
+    if klipper:
+        for i in ids:
+            if not KLIPPER_NAME.fullmatch(i):
+                raise ToolError(f"Can't send the name of {by_id[i]['label']} safely")
+    return ids, [by_id[i]["label"] for i in ids], len(objects)
+
+
 def tool_prepare_skip_objects(args):
     printer_id(args)
     alias = args["printer"]
-    obj_ids = args.get("obj_ids")
-    if not isinstance(obj_ids, list) or not obj_ids or not all(type(i) is int for i in obj_ids):
-        raise ToolError("obj_ids deve essere una lista non vuota di interi")
+    names, legacy = args.get("objects"), args.get("obj_ids")
+    if names is not None and legacy is not None:
+        raise ToolError("Give objects or obj_ids, not both")
+    if legacy is not None:
+        if isinstance(link_of(alias), MoonrakerLink):
+            raise ToolError("This printer skips objects by name: use objects")
+        if not isinstance(legacy, list) or not all(type(i) is int and i >= 0 for i in legacy):
+            raise ToolError("Say which objects to skip")
+        names = [str(i) for i in legacy]
+    if not isinstance(names, list) or not names or not all(isinstance(i, str) and i for i in names):
+        raise ToolError("Say which objects to skip")
+    # read outside the global lock (an FTPS read must not hold it); a good list is cached, a failed read is reused below
+    pretty = app_names_models()[0].get(alias, alias)
+    warm = read_objects(alias, link_of(alias), link_of(alias).snapshot(), pretty, with_image=False)
+    warm = None if warm[0] else warm
     with COMMAND_LOCK:
         direct_ready("prepare_skip_objects", alias, ("RUNNING", "PAUSE"))
-        summary = f"Salta gli oggetti {obj_ids} su {alias}. Irreversibile."
-        return issue_token(alias, "skip_objects", {"obj_ids": obj_ids}, summary)
+        ids, labels, total = skip_check(alias, names, warm)
+        if labels is None:
+            summary = f"Salta gli oggetti {', '.join(ids)} su {alias}. Irreversibile. Pygmy could not check these ids."
+        else:
+            summary = f"Salta {len(ids)} di {total} oggetti su {alias} ({', '.join(labels)}). Irreversibile."
+        brand = "klipper" if isinstance(link_of(alias), MoonrakerLink) else "bambu"
+        return issue_token(alias, "skip_objects", {"objects": ids, "brand": brand, "checked": labels is not None,
+                                                           "job": link_of(alias).snapshot().get("subtask_name")}, summary)
 
 
 def tool_confirm_skip_objects(args):
     def send(params):
-        payload = {"print": {"command": "skip_objects", "obj_list": params["obj_ids"]}}
-        return link_of(args["printer"]).publish(with_sequence(payload)), json.dumps(payload, ensure_ascii=False)
+        alias = args["printer"]
+        link = link_of(alias)
+        job = link.snapshot().get("subtask_name")
+        pretty = app_names_models()[0].get(alias, alias)
+        if params.get("job") != job:
+            raise ToolError(f"The print on {pretty} changed: open Skip objects again")
+        ids, labels, _total = skip_check(alias, params["objects"])  # the list may have changed since prepare
+        if params.get("checked") and labels is None:
+            raise ToolError(f"Could not re-check the objects on {pretty}, try again")
+        if isinstance(link, MoonrakerLink):
+            script = "\n".join(f"EXCLUDE_OBJECT NAME={n}" for n in ids)
+            sent, detail = link.gcode(script), script
+        else:
+            payload = {"print": {"command": "skip_objects", "obj_list": [int(i) for i in ids]}}
+            sent, detail = link.publish(with_sequence(payload)), json.dumps(payload, ensure_ascii=False)
+        if sent:
+            SKIPPED.setdefault((alias, job), set()).update(ids)
+            OBJECTS_CACHE.pop((alias, job), None)
+        return sent, detail
     return run_direct("confirm_skip_objects", args, "skip_objects", None, ("RUNNING", "PAUSE"), send)
 
 
@@ -4449,6 +4886,11 @@ def schema(**extra):
     return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
 
 
+SKIP_SCHEMA = {"type": "object", "properties": {
+    "printer": {"type": "string", "description": "Alias della stampante, per esempio a1"},
+    "objects": {"type": "array", "items": {"type": "string"}, "description": "Id degli oggetti da saltare, come in print_objects"},
+    "obj_ids": {"type": "array", "items": {"type": "integer"}, "description": "Solo Bambu, vecchio modo: id interi; meglio objects"}},
+    "required": ["printer"], "additionalProperties": False}
 KEY = {"idempotency_key": {"type": "string", "description": "Chiave nuova per ogni comando (8-128 caratteri); stessa chiave, stesso esito senza reinvio"}}
 LIGHT_SWITCH = {"type": "object", "properties": {
     "printer": {"type": "string", "description": "Alias della stampante, per esempio a1"},
@@ -4515,7 +4957,8 @@ TOOLS = {
     "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY), True),
     "clear_errors": (tool_clear_errors, "Pulisce gli errori mostrati dalla stampante.", schema(**KEY), True),
     "dismiss_spaghetti": (tool_dismiss_spaghetti, "Falso allarme spaghetti: niente avvisi fino alla fine di questa stampa. Solo su richiesta dell'utente.", schema(), True),
-    "prepare_skip_objects": (tool_prepare_skip_objects, "Prepara il salto di oggetti in stampa, irreversibile. Solo durante stampa o pausa." + CONFIRM_RULE, schema(obj_ids={"type": "array", "items": {"type": "integer"}, "description": "Id degli oggetti da saltare"}), True),
+    "print_objects": (tool_print_objects, "Oggetti della stampa in corso: id, nome, posizione sul piatto, se gia' saltati, con la foto del piatto. Da usare prima di prepare_skip_objects. note spiega perche' l'elenco e' vuoto.", schema(), False),
+    "prepare_skip_objects": (tool_prepare_skip_objects, "Prepara il salto di oggetti in stampa, irreversibile. Solo durante stampa o pausa." + CONFIRM_RULE, SKIP_SCHEMA, True),
     "confirm_skip_objects": (tool_confirm_skip_objects, "Esegue il salto di oggetti preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
     "prepare_calibration": (tool_prepare_calibration, "Prepara una calibrazione (livellamento, vibrazioni, rumore motori): gli assi si muovono e il piatto viene sondato." + CONFIRM_RULE, schema(items={"type": "array", "items": {"type": "string", "enum": list(CALIBRATION_BITS)}}), True),
     "confirm_calibration": (tool_confirm_calibration, "Esegue la calibrazione preparata, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),

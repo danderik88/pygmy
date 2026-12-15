@@ -111,6 +111,27 @@ class AppPage(unittest.TestCase):
             self.assertEqual(run.returncode, 0, run.stderr)
 
 
+class LinkFieldSaysWhy(unittest.TestCase):
+    def _problem(self, text):
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("node not on PATH")
+        fn = re.search(r"function pnLinkProblem.*?\n}\n", PAGE, re.S).group(0)
+        run = subprocess.run([node, "-e", fn + "console.log(JSON.stringify(pnLinkProblem(%s)))" % json.dumps(text)],
+                             capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
+
+    def test_unsupported_host_and_bad_text_get_a_message(self):
+        self.assertEqual(self._problem("https://example.org/m/1"),
+                         "This link isn't supported: paste a Printables link, or download the file and use Upload file.")
+        self.assertEqual(self._problem("hello"), "That doesn't look like a link")
+        self.assertEqual(self._problem("  "), "")
+
+    def test_server_error_is_shown_inline(self):
+        self.assertIn('pnLinkNote(e.message)', PAGE)
+
+
 if __name__ == "__main__":
     unittest.main()
 
@@ -282,3 +303,17 @@ class FinalReview(unittest.TestCase):
         rec = (ROOT / "tools" / "sim" / "record.mjs").read_text()
         self.assertNotIn('click("#pnslice")', rec)
         self.assertNotIn('getElementById("pnslice")', rec)
+
+
+class SharedCurrentPrinter(unittest.TestCase):
+    """Print now follows the one selected printer and shows a switch for it."""
+    def test_default_is_the_selected_printer(self):
+        self.assertIn("among.includes(PRINTER)) return PRINTER", _body("pnDefaultPrinter"))
+
+    def test_header_switch_opens_the_same_picker_and_shows_the_name(self):
+        self.assertIn('id="pnpick"', PAGE)
+        self.assertIn('$("pick").onclick = $("pnpick").onclick = showPrinters', PAGE)
+        self.assertIn('$("pnpname").textContent', _body("loadQueue"))
+
+    def test_changing_printer_in_print_now_changes_it_everywhere(self):
+        self.assertIn("selectPrinter(v)", PAGE.split('$("pnprinter").onchange', 1)[1].split("};", 1)[0])

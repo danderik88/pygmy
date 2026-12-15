@@ -1,0 +1,84 @@
+{
+ "objects": [
+  {
+   "id": "99",
+   "label": "model.stl",
+   "n": 1,
+   "bbox": [
+    137.6,
+    102.0,
+    157.6,
+    122.0
+   ],
+   "polygon": null,
+   "skipped": false,
+   "current": false,
+   "map": {
+    "rect": [
+     137.6,
+     58.0,
+     20.0,
+     20.0
+    ],
+    "points": null
+   },
+   "where": "back right"
+  },
+  {
+   "id": "119",
+   "label": "model.stl",
+   "n": 2,
+   "bbox": [
+    137.6,
+    58.0,
+    157.6,
+    78.0
+   ],
+   "polygon": null,
+   "skipped": false,
+   "current": false,
+   "map": {
+    "rect": [
+     137.6,
+     102.0,
+     20.0,
+     20.0
+    ],
+    "points": null
+   },
+   "where": "front right"
+  },
+  {
+   "id": "139",
+   "label": "model.stl",
+   "n": 3,
+   "bbox": [
+    93.6,
+    80.000001,
+    113.6,
+    100.000001
+   ],
+   "polygon": null,
+   "skipped": false,
+   "current": false,
+   "map": {
+    "rect": [
+     93.6,
+     80.0,
+     20.0,
+     20.0
+    ],
+    "points": null
+   },
+   "where": "middle left"
+  }
+ ],
+ "plate": [
+  0,
+  0,
+  180,
+  180
+ ],
+ "image": null,
+ "note": null
+}

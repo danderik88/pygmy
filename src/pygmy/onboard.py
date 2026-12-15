@@ -14,18 +14,19 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+# bed = (width, depth) in mm, the printable_area of the model's slicer profile (H2D: both nozzles' union).
 # camera "jpeg" = the TLS JPEG feed on port 6000; "rtsp" = the printer's own RTSP stream on port 322.
 MODELS = {
-    "N2S": {"name": "A1", "supported": True, "enclosed": None, "camera": "jpeg"},
-    "N1": {"name": "A1 mini", "supported": True, "enclosed": None, "camera": "jpeg"},
-    "C11": {"name": "P1P", "supported": True, "enclosed": "C12", "camera": "jpeg"},  # P1S enclosure kit
-    "C12": {"name": "P1S", "supported": True, "enclosed": None, "camera": "jpeg"},
-    "N7": {"name": "P2S", "supported": True, "enclosed": None, "camera": "rtsp", "chamber_sensor": True,
+    "N2S": {"name": "A1", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg"},
+    "N1": {"name": "A1 mini", "bed": (180, 180), "supported": True, "enclosed": None, "camera": "jpeg"},
+    "C11": {"name": "P1P", "bed": (256, 256), "supported": True, "enclosed": "C12", "camera": "jpeg"},  # P1S enclosure kit
+    "C12": {"name": "P1S", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "jpeg"},
+    "N7": {"name": "P2S", "bed": (256, 256), "supported": True, "enclosed": None, "camera": "rtsp", "chamber_sensor": True,
            "ams_drying": True},
-    "BL-P001": {"name": "X1 Carbon", "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
-    "BL-P002": {"name": "X1", "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
-    "C13": {"name": "X1E", "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
-    "O1D": {"name": "H2D", "supported": True, "enclosed": None, "camera": "rtsp", "chamber_sensor": True,
+    "BL-P001": {"name": "X1 Carbon", "bed": (256, 256), "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
+    "BL-P002": {"name": "X1", "bed": (256, 256), "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
+    "C13": {"name": "X1E", "bed": (256, 256), "supported": False, "enclosed": None, "camera": "rtsp", "chamber_sensor": True},
+    "O1D": {"name": "H2D", "bed": (350, 320), "supported": True, "enclosed": None, "camera": "rtsp", "chamber_sensor": True,
             "ams_drying": True},
     # Klipper printers (Moonraker, see moonraker_link.py). Not in TESTED_MODELS: Expert mode stays locked.
     "KLIPPER-SV08": {"name": "Sovol SV08", "supported": True, "enclosed": None, "camera": "jpeg", "kind": "moonraker"},
@@ -48,6 +49,12 @@ SERIAL_PREFIX_MODEL = {"00M": "BL-P001", "01S": "C11", "01P": "C12", "030": "N1"
 def model_from_serial(serial):
     """Model code from a serial's first three characters; "" when unknown or not a string."""
     return SERIAL_PREFIX_MODEL.get(serial[:3], "") if isinstance(serial, str) else ""
+
+
+def bed_of(model_code):
+    """[x0, y0, x1, y1] of this model's bed in mm (its slicer printable_area), None when unknown."""
+    size = MODELS.get(model_code, {}).get("bed")
+    return [0, 0, *size] if size else None
 
 
 def camera_kind(model_code):
