@@ -161,8 +161,9 @@ photo at `<state dir>/spaghetti/test-<printer alias>.jpg` during a print; Pygmy 
 In Pygmy, **Settings**, **Home Assistant**, pick one mode: **Off**, **Integration** or **MQTT**. **Integration** is the
 default.
 
-**Integration.** In Home Assistant, install the Pygmy integration: add `github.com/danderik88/pygmy-ha` as a custom
-repository in HACS, or copy `custom_components/pygmy` into the Home Assistant config folder, then restart. Home
+**Integration.** In Home Assistant, install the Pygmy integration: search for **Pygmy** in HACS (it is in the
+default list), or copy `custom_components/pygmy` from [github.com/danderik88/pygmy-ha](https://github.com/danderik88/pygmy-ha)
+into the Home Assistant config folder, then restart. Home
 Assistant shows **Discovered: Pygmy** under **Settings**, **Devices & services**, because Pygmy announces itself on the
 local network. Click **Add**, then tap **Allow** in the Pygmy app. Every printer appears with its entities, its
 last-print photo and its live camera. No MQTT broker and no Generic Camera are needed.
