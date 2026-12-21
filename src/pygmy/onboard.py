@@ -37,6 +37,10 @@ MODELS = {
 }
 
 
+# A1 mini, A1, P1P, P1S: no build plate marker detection, though their firmware still reports buildplate_marker_detector.
+NO_PLATE_MARKER = {"N1", "N2S", "C11", "C12"}
+
+
 # A1, A1 mini, P1P, P1S, P2S; all AMS units and the BMCU tested too (the user 2026-11-14);
 # a P1P with the enclosure kit is a P1S.
 TESTED_MODELS = {"N2S", "N1", "C11", "C12", "N7"}
@@ -140,7 +144,10 @@ def learn(profile, snap, raw):
         if fans.get(k) and fans.get(k) != fans.get("part") and k not in p["fans"]:  # the A1 echoes part into aux/chamber
             p["fans"] = p["fans"] + [k]
     p.pop("ams_units", None)  # an AMS moves between printers (the user 2026-11-12): read live, never learned
-    p["xcam"] = sorted(set(p["xcam"]) | set(snap.get("xcam") or {}))
+    xcam = set(p["xcam"]) | set(snap.get("xcam") or {})
+    if p.get("model") in {MODELS[c]["name"] for c in NO_PLATE_MARKER}:
+        xcam.discard("buildplate_marker_detector")
+    p["xcam"] = sorted(xcam)
     p["options"] = sorted(set(p["options"]) | set(snap.get("options") or {}))
     p["lights"] = sorted(set(p["lights"]) | {l["node"] for l in raw.get("lights_report") or []})
     return p

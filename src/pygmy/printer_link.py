@@ -8,6 +8,11 @@ import threading
 import time
 from pathlib import Path
 
+try:
+    from . import onboard
+except ImportError:
+    import onboard
+
 STALE_S = 30  # No report for this long means the printer is considered disconnected. P1/A1 firmware stalls its MQTT stream for up to ~10 s with the link healthy (measured: 0% ping loss, reports 4-10 s apart); a dead TCP link is caught by the MQTT keepalive instead.
 STALE_PUSH_S = 5  # Ask for a fresh report after this much silence, and at most this often.
 STALE_AFTER_S = STALE_S  # Alias kept for tests that import it.
@@ -310,6 +315,8 @@ def to_snapshot(raw, firmware_version=None, model=None):
     ipcam = raw.get("ipcam") if isinstance(raw.get("ipcam"), dict) else {}
     upgrade = raw.get("upgrade_state") if isinstance(raw.get("upgrade_state"), dict) else {}
     xcam = raw.get("xcam") if isinstance(raw.get("xcam"), dict) else {}
+    if model in onboard.NO_PLATE_MARKER:
+        xcam = {k: v for k, v in xcam.items() if k != "buildplate_marker_detector"}
     nozzle_type = raw.get("nozzle_type")
     mapped_nozzle = map_nozzle_type(nozzle_type)
     nozzle = {"nozzle_type": mapped_nozzle, "nozzle_diameter": raw.get("nozzle_diameter")}
@@ -370,8 +377,7 @@ def to_snapshot(raw, firmware_version=None, model=None):
         "vt_tray": [vt_tray] if isinstance(vt_tray, dict) else vt_tray or [],
         "fans": {"part": fan_pct(raw.get("cooling_fan_speed")), "aux": fan_pct(raw.get("big_fan1_speed")),
                  "chamber": fan_pct(raw.get("big_fan2_speed"))},
-        "xcam": {k: v for k, v in raw["xcam"].items() if isinstance(v, (bool, str))}
-        if isinstance(raw.get("xcam"), dict) else {},
+        "xcam": {k: v for k, v in xcam.items() if isinstance(v, (bool, str))},
         "options": report_options(raw, hf),
         "nozzles": nozzles,
         "speed_percent": as_int(raw.get("spd_mag")),
