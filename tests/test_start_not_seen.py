@@ -84,7 +84,7 @@ def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=No
         "load_upload": START_UPLOAD, "upload_color": None, "blocked_reason": None, "check_compatible": None,
         "plate_mismatch": None, "snapshot_jpeg": b"jpg", "filament_note": "", "store_photo": "url",
         "image_content": {}, "load_profile": {}, "feed_for": (0, feed_note), "upload_filaments": filaments or [],
-        "spool_sheet": {}, "stored_feed": None,  # the sheet's spool rows are covered by test_spool_confirm
+        "spool_sheet": {}, "stored_feed": None, "start_photo_on": True,  # the sheet's spool rows are covered by test_spool_confirm
     }
     # each value is what the patched function returns (a bare dict would replace the function itself)
     patches = {k: v if v is mock.DEFAULT else mock.Mock(return_value=v) for k, v in patches.items()}

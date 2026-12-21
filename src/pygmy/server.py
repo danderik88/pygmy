@@ -582,6 +582,11 @@ def spaghetti_pause_on(alias):
     return _switch_on(alias, "pygmy_spaghetti_pause")
 
 
+def start_photo_on(alias):
+    """Plate photo in the print-start confirmation, per printer; on by default."""
+    return _switch_on(alias, "pygmy_start_photo")
+
+
 def _ams_map_load():
     """serial -> {alias, letter, model} the HA bridge last saw, kept across restarts."""
     try:
@@ -942,7 +947,8 @@ def status_dict(args):
     name_slots(args["printer"], (result.get("ams") or []) + [sl for u in units or [] for sl in u.get("slots") or []])
     result["spaghetti_engine"] = SPAGHETTI_RUNNING
     result["options"] = {**(result.get("options") or {}), "pygmy_spaghetti": spaghetti_watch_on(args["printer"]),
-                         "pygmy_spaghetti_pause": spaghetti_pause_on(args["printer"])}
+                         "pygmy_spaghetti_pause": spaghetti_pause_on(args["printer"]),
+                         "pygmy_start_photo": start_photo_on(args["printer"])}
     if flow_cali_shown(args["printer"], raw):
         result["options"]["pygmy_flow_cali"] = flow_cali(args["printer"])
     for key, val in raw.items():  # Klipper runout sensors: a switch in Options, filament in or out beside it
@@ -3029,7 +3035,8 @@ def start_sheet(alias, pid, upload, color, file_id, params, slot=None, filaments
         reason = blocked_reason("start", raw) or check_compatible(profile, upload, raw, color, file_id, list(filaments), alias) or plate_mismatch(alias, upload)
         if reason:
             raise ToolError(f"Can't start on {alias}: {reason}")
-        jpeg = snapshot_jpeg(pid)
+        photo = start_photo_on(alias)
+        jpeg = snapshot_jpeg(pid) if photo else None
         weight = f", {upload['weight_g']} g" if upload["weight_g"] is not None else ""
         feed_note = None
         if profile.get("kind") != "moonraker":  # Klipper: no AMS feed, like check_compatible
@@ -3039,8 +3046,8 @@ def start_sheet(alias, pid, upload, color, file_id, params, slot=None, filaments
                 feed_note = None
         summary = (
             f"Avvio di '{upload['name']}' su {alias}: {upload['filament']}, ugello {upload['nozzle']}, "
-            f"circa {upload['time_s'] // 60} minuti{weight}. {filament_note(alias, upload)} "
-            "Guarda la foto: il piatto deve essere libero."
+            f"circa {upload['time_s'] // 60} minuti{weight}. {filament_note(alias, upload)}"
+            + (" Guarda la foto: il piatto deve essere libero." if photo else "")
         )
         if slot:
             summary += f" Slot: {slot} (chosen)."
@@ -3051,8 +3058,9 @@ def start_sheet(alias, pid, upload, color, file_id, params, slot=None, filaments
                 summary += (f" AMS {unit.get('unit')} is drying: some printers refuse to start a print while an AMS is drying;"
                             " stop the drying first if the start fails.")
         spools = spool_sheet(alias, raw, upload, color, list(filaments), stored_feed(file_id))
-        text = issue_token(alias, "start", params, summary, photo_url=store_photo(jpeg), **spools, thumb=thumb)
-        return [image_content(jpeg)] + text
+        photo_kw = {"photo_url": store_photo(jpeg)} if photo else {}
+        text = issue_token(alias, "start", params, summary, **photo_kw, **spools, thumb=thumb)
+        return [image_content(jpeg)] + text if photo else text
 
 
 def _busy_reason(alias, raw):
@@ -3118,18 +3126,20 @@ def tool_prepare_reprint(args):
             reason = blocked_reason("start", raw)
             if reason:
                 raise ToolError(f"Can't start on {alias}: {reason}")
-            jpeg = snapshot_jpeg(pid)
-            summary = f"Reprint of '{name}' on {alias}. Guarda la foto: il piatto deve essere libero."
+            photo = start_photo_on(alias)
+            jpeg = snapshot_jpeg(pid) if photo else None
+            summary = f"Reprint of '{name}' on {alias}." + (" Guarda la foto: il piatto deve essere libero." if photo else "")
             path = next(f["path"] for f in files if f["name"] == name and f.get("path"))
             try:
                 png = link.thumbnail(path)
             except Exception:  # noqa: BLE001 - a missing picture never blocks the start
                 png = None
             spools = spool_sheet(alias, raw, {"filament": None}, None, [])
+            photo_kw = {"photo_url": store_photo(jpeg)} if photo else {}
             text = issue_token(alias, "start", {"reprint": {"name": name, "path": path}}, summary,
-                               photo_url=store_photo(jpeg), **spools,
+                               **photo_kw, **spools,
                                thumb=base64.b64encode(png).decode() if isinstance(png, bytes) else None)
-            return [image_content(jpeg)] + text
+            return [image_content(jpeg)] + text if photo else text
     found = _reprint_download(alias, link, name)
     if found is None:
         key = _job_key(name)
@@ -3690,7 +3700,7 @@ def tool_set_print_option(args):
             else:
                 DB.execute("DELETE FROM settings WHERE printer=? AND key=?", (args["printer"], option))
         return as_text({"printer": args["printer"], "option": option, "process": process, "outcome": "saved"})
-    if option in ("pygmy_spaghetti", "pygmy_spaghetti_pause") and type(enabled) is bool:  # Pygmy's own switches
+    if option in ("pygmy_spaghetti", "pygmy_spaghetti_pause", "pygmy_start_photo") and type(enabled) is bool:  # Pygmy's own switches
         printer_id(args)
         with DB:
             DB.execute("INSERT OR REPLACE INTO settings VALUES (?, ?, ?)",
@@ -5002,7 +5012,7 @@ TOOLS = {
     "set_print_speed": (tool_set_print_speed, "Imposta la velocita' di stampa da 1 a 4. Solo durante una stampa o in pausa.", schema(level={"type": "integer", "description": "Velocita' 1-4"}, **KEY), True),
     "set_fan": (tool_set_fan, "Imposta la velocita' di una ventola da 0 a 100%.", schema(fan={"type": "string", "enum": ["part", "aux", "chamber"]}, percent={"type": "integer", "description": "0-100"}, **KEY), True),
     "set_detector": (tool_set_detector, "Attiva o disattiva un sensore xcam. Sensibilita' opzionale per l'arresto.", schema(module={"type": "string", "enum": list(DETECTOR_MODULES)}, enabled={"type": "boolean"}, sensitivity={"type": "string", "enum": list(SENSITIVITIES)}, **KEY), True),
-    "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY), True),
+    "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_start_photo', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY), True),
     "clear_errors": (tool_clear_errors, "Pulisce gli errori mostrati dalla stampante.", schema(**KEY), True),
     "dismiss_spaghetti": (tool_dismiss_spaghetti, "Falso allarme spaghetti: niente avvisi fino alla fine di questa stampa. Solo su richiesta dell'utente.", schema(), True),
     "print_objects": (tool_print_objects, "Oggetti della stampa in corso: id, nome, posizione sul piatto, se gia' saltati, con la foto del piatto. Da usare prima di prepare_skip_objects. note spiega perche' l'elenco e' vuoto.", schema(), False),
@@ -5541,7 +5551,7 @@ def _ha_action(alias, action, value, key):
         return tool_set_fan({"printer": alias, "fan": action[4:], "percent": value, "idempotency_key": key})
     if action.startswith("opt_") and action[4:] in ("auto_recovery", "sound_enable",
                                                     "filament_tangle_detect", "pygmy_spaghetti",
-                                                    "pygmy_spaghetti_pause"):
+                                                    "pygmy_spaghetti_pause", "pygmy_start_photo"):
         return tool_set_print_option({"printer": alias, "option": action[4:], "enabled": value,
                                       "idempotency_key": key})
     if action == "clear_errors":

@@ -3127,7 +3127,7 @@ camBox.onclick = () => {
 const OPT_NAMES = { spaghetti_detector: "Spaghetti detection", first_layer_inspector: "First layer inspection",
   buildplate_marker_detector: "Plate marker check", printing_monitor: "AI print monitor", allow_skip_parts: "Skip objects",
   pileup_detector: "Pile-up detection", clump_detector: "Nozzle clump detection", airprint_detector: "Air printing detection",
-  auto_recovery: "Recover from step loss", sound_enable: "Printer sounds", filament_tangle_detect: "Filament tangle detection", pygmy_spaghetti: "Spaghetti alarm (Pygmy)", pygmy_spaghetti_pause: "Pause on spaghetti" };
+  auto_recovery: "Recover from step loss", sound_enable: "Printer sounds", filament_tangle_detect: "Filament tangle detection", pygmy_spaghetti: "Spaghetti alarm (Pygmy)", pygmy_spaghetti_pause: "Pause on spaghetti", pygmy_start_photo: "Photo check on start" };
 let extra = {};
 function optLabel(k) {  // Klipper runout sensors carry their own name and say whether filament is in
   if (!k.startsWith("filament_sensor:")) return OPT_NAMES[k] || k;
@@ -3254,7 +3254,8 @@ function bayLine(b) {
 function spoolCap(sl) {
   const sub = [sl.empty || sl.remain == null ? "" : `<span${sl.remain <= 10 ? ' class="low"' : ""}>${sl.remain} %</span>`, sl.active ? "in use" : ""].filter(Boolean).join(" · ");
   const nm = esc(sl.name || profName(sl.profile_id));
-  return (sl.empty ? "" : `<div class="nm" title="${nm}">${nm || "&nbsp;"}</div>`) + (sub ? `<div class="rem">${sub}</div>` : "");
+  // Both lines always render (blank when unknown) so the dryer block and Dry/Stop below sit on the same row in every slot.
+  return `<div class="nm"${nm && !sl.empty ? ` title="${nm}"` : ""}>${(!sl.empty && nm) || "&nbsp;"}</div><div class="rem">${sub || "&nbsp;"}</div>`;
 }
 // Dryer bay under a spool (a column is ~80 px on a phone, so one short item per line): idle shows only its humidity
 // (if known); drying shows a badge "Drying" with the time left, then °C and RH.
