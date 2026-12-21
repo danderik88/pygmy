@@ -315,7 +315,7 @@ def to_snapshot(raw, firmware_version=None, model=None):
     ipcam = raw.get("ipcam") if isinstance(raw.get("ipcam"), dict) else {}
     upgrade = raw.get("upgrade_state") if isinstance(raw.get("upgrade_state"), dict) else {}
     xcam = raw.get("xcam") if isinstance(raw.get("xcam"), dict) else {}
-    if model in onboard.NO_PLATE_MARKER:
+    if onboard.SERIAL_PREFIX_MODEL.get(model, model) in onboard.NO_PLATE_MARKER:
         xcam = {k: v for k, v in xcam.items() if k != "buildplate_marker_detector"}
     nozzle_type = raw.get("nozzle_type")
     mapped_nozzle = map_nozzle_type(nozzle_type)
