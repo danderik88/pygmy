@@ -266,6 +266,27 @@ class HaBridgeTest(unittest.TestCase):
         ok = b._serial_state({"humidity_raw": 29, "temp": 33.0}, "a1", "AUNA A1")
         self.assertEqual((ok["temp"], ok["humidity_pct"]), (33.0, 29))
 
+    def test_discovery_with_two_lights_makes_one_entity_each(self):
+        lights = [{"name": "chamber", "label": "Chamber light"}, {"name": "work", "label": "Work light"}]
+        cfg = dict(ha_mqtt.discovery("a1", lights=lights))
+        self.assertIn("homeassistant/light/pygmy_a1/light_chamber/config", cfg)
+        self.assertIn("homeassistant/light/pygmy_a1/light_work/config", cfg)
+        self.assertNotIn("homeassistant/light/pygmy_a1/light/config", cfg)
+        self.assertEqual(cfg["homeassistant/light/pygmy_a1/light_work/config"]["name"], "Work light")
+
+    def test_layout_refresh_with_two_lights_does_not_raise(self):
+        status = {**STATUS, "lights": [{"name": "chamber", "label": "Chamber light"},
+                                        {"name": "work", "label": "Work light"}]}
+        b = ha_mqtt.HaBridge("h", 1883, "u", "p", ["a1"], lambda a: status, mock.Mock())
+        b.client = FakeClient()
+        b.publish_states()  # first pass remembers the two lights
+        b.client.sent.clear()
+        status["ams_units"] = [{"unit": "A", "humidity": 4, "slots": [{"slot": "A1", "empty": True}]}]
+        b.publish_states()  # layout change republishes discovery with the two lights
+        topics = [t for t, _, _ in b.client.sent]
+        self.assertIn("homeassistant/light/pygmy_a1/light_chamber/config", topics)
+        self.assertIn("homeassistant/light/pygmy_a1/light_work/config", topics)
+
     def test_profile_learned_later_republishes_discovery(self):
         status = dict(STATUS)
         profile = {}

@@ -803,8 +803,9 @@ class HaBridge:
         slots, units, _, _ = self.layout.setdefault(alias, ((), (), (), ()))
         lights = self.lights.get(alias, ())
         put = functools.partial(self.put, send=send)
+        light_dicts = [{"name": n, "label": lb} for n, lb in lights]
         for topic, config in discovery(alias, self.names.get(alias), slots, units, profile=self._profile(alias),
-                                       lights=lights, accessories=self._accessories(alias)):
+                                       lights=light_dicts, accessories=self._accessories(alias)):
             put(topic, json.dumps(config), retain=True)
         if len(lights) > 1:  # per-light entities replace the single Light one
             put(light_config_topic(alias), "", retain=True)
@@ -1106,5 +1107,8 @@ class HaBridge:
 
     def _publish_loop(self):
         while True:
-            self.tick()
+            try:
+                self.tick()
+            except Exception as err:  # one bad pass must not kill the publisher thread
+                print(f"ha: publish: {err}", file=sys.stderr)
             time.sleep(PUBLISH_S)
