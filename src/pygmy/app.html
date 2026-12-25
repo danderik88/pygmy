@@ -402,13 +402,9 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 
   <div class="card" id="pnin">
     <div class="inrow">
-      <label class="fld" style="flex:1;min-width:0">Link · Printables
-        <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="pnurl" type="text" inputmode="url" placeholder="https://…"></label>
-      <label class="btn" style="text-align:center;flex:none">Upload file<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
+      <label class="btn" style="text-align:center;flex:1">Upload file<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
     </div>
-    <p class="note" id="pnlinknote" hidden></p>
     <p class="note" id="s1status" hidden></p>
-    <button class="lnk" id="porca" hidden style="align-self:flex-end">Send to Orca-Cad ▸</button>
   </div>
 
   <div class="step" id="step1" hidden>
@@ -1986,10 +1982,6 @@ for (const a of document.querySelectorAll("[data-edit]"))
     pnEdit = closing ? 0 : n; paintSteps();
     if (closing) pnAutoSlice();  // a panel just closed: slice if what the slice depends on changed
   };
-function paintPorca() {
-  $("porca").hidden = !(serverSlicer() && ninfo.orca_cad && ($("pnurl").value.trim() || PN.url));
-}
-$("pnurl").addEventListener("input", paintPorca);
 
 // Step 2: every printer Pygmy manages; the chosen one tells us its spools, plate and nozzle.
 function paintPrinterOptions() {
@@ -2140,10 +2132,10 @@ const copiesNow = () => Math.min(20, Math.max(1, Math.round(Number($("pncopies")
 // Step 1: upload or link, then a draft request carrying the model's plates and colours.
 function pnNewModel() {
   PN.id = null; PN.reqPrinter = null; PN.facts = null; PN.name = ""; PN.status = "";
-  PN.sliced = false; PN.fileId = null; PN.meta = null; PN.slots = []; PN.files = null; PN.stale = false; PN.url = "";
+  PN.sliced = false; PN.fileId = null; PN.meta = null; PN.slots = []; PN.files = null; PN.stale = false;
   PN.gcode = false; PN.fits = null;  // gcode: an uploaded .gcode.3mf, already sliced; fits: {alias: reason|null} for it
   PN.dropped = new Set(); PN.slicedKey = null; PN.running = PN.requesting = false; PN.again = false; PN.sliceFailed = false; PN.pickerFor = null;
-  $("pnlinknote").hidden = true; $("pncopies").value = 1; paintPorca();
+  $("pncopies").value = 1;
   pnEdit = 1;
   $("s1file").hidden = true; $("s1status").hidden = true; $("s1cols").innerHTML = "";
   $("s1files").hidden = true; $("s1files").textContent = "";
@@ -2274,61 +2266,8 @@ $("mfile").onchange = async () => {
     pnModelReady();
   } catch (e) { pnProgress(e.message); }
 };
-let pnFetching = false;  // a second paste/Enter during a fetch must not reset the running job
-async function pnFetch(text) {
-  if (pnFetching) return;
-  const url = pnLink(text);
-  pnLinkNote(url ? "" : pnLinkProblem(text));
-  if (!url) return;
-  pnFetching = true;
-  try {
-    if (!ninfo) await loadStep2();
-    const printer = PN.printer || PRINTER;
-    pnNewModel();
-    PN.url = url;
-    if (!serverSlicer()) {
-      await rpc("request_print", { url, copies: copiesNow() });
-      PN.url = ""; $("pnurl").value = ""; paintPorca();
-      pnProgress("");
-      return toast("Sent to Orca-Cad");
-    }
-    const r = await rpc("request_print", { url, copies: copiesNow(), draft: true, printer });
-    PN.id = r.request_id; PN.reqPrinter = printer; PN.name = url;
-    $("pnurl").value = ""; paintPorca();
-    pnProgress("Fetching…");
-    paintSteps();
-  } catch (e) { pnProgress(""); pnLinkNote(e.message); toast(e.message); }
-  finally { pnFetching = false; }
-}
-$("porca").onclick = async () => {
-  try {
-    const url = pnLink($("pnurl").value) || PN.url;
-    if (!url) return;
-    await rpc("request_print", { url, copies: copiesNow(), engine: "orca" });
-    $("pnurl").value = ""; $("pncopies").value = 1; PN.url = ""; paintPorca();
-    toast("Sent to Orca-Cad");
-  } catch (e) { toast(e.message); }
-};
-$("pnurl").addEventListener("paste", e => {
-  const d = e.clipboardData, text = d ? d.getData("text/uri-list") + " " + d.getData("text/plain") + " " + d.getData("URL") : "";
-  const link = pnLink(text);
-  if (link) { e.preventDefault(); $("pnurl").value = link; pnFetch(link); }
-  else pnLinkNote(pnLinkProblem(text));
-});
-$("pnurl").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); pnFetch($("pnurl").value); } });
-
 // iOS ignores user-scalable=no in Safari: block the pinch gesture itself.
 document.addEventListener("gesturestart", e => e.preventDefault());
-// Links copied from the site apps may arrive only as a URL item or inside share text: pick the link out.
-const pnLink = t => (String(t).match(/https:\/\/(www\.)?(printables|thingiverse)\.com\/\S+/) || [""])[0];
-// Why a pasted text is not a usable link (empty string = nothing to say). No site is named.
-function pnLinkProblem(t) {
-  t = String(t).trim();
-  if (!t) return "";
-  return /^https?:\/\/[^\s\/]+\.[^\s\/]+/i.test(t) ? "This link isn't supported: paste a Printables link, or download the file and use Upload file."
-    : "That doesn't look like a link";
-}
-function pnLinkNote(msg) { const n = $("pnlinknote"); n.textContent = msg; n.hidden = !msg; }
 const asked = new Set();
 function answer(r) {
   // A plate question gets the plate list; anything else stays free text.
@@ -2633,12 +2572,11 @@ function pnReset() {
   const printer = PN.printer || PRINTER;
   PN = { id: null, reqPrinter: null, facts: null, name: "", status: "", sliced: false, fileId: null, meta: null, slots: [], printer };
   pnEdit = 0;
-  $("pnlinknote").hidden = true;
   $("s1file").hidden = true; $("s1status").hidden = true; $("s1cols").innerHTML = "";
   $("s1files").hidden = true; $("s1files").textContent = "";
   $("pnresult").hidden = true; $("pnsliceprog").hidden = true; $("pnwarn").hidden = true; $("pnmeta").textContent = "";
   $("pnbusy").hidden = true;
-  $("pnurl").value = ""; $("pncopies").value = 1; paintPorca();
+  $("pncopies").value = 1;
   paintSpools(); paintSteps(); loadQueue();
 }
 
@@ -2769,7 +2707,7 @@ function selectPrinter(a) {
   PRINTER = a; try { localStorage.setItem("pygmy.printer", a); } catch (x) {}
   editSlot = null; amsSel = 0; spoolHold = null; slotHold = null;  // per-printer state of the old printer
   // The header picker switches camera and status; an open Print now job keeps its printer (changed only in Print now)
-  if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); }
+  if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); loadQueue(); }
   $("pname").textContent = nameOf(a); refreshFil();
   if ($("tab-fil").offsetParent) loadFil();
   camAt = 0; $("cammsg").hidden = false; $("cam").removeAttribute("src");

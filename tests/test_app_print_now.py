@@ -73,7 +73,7 @@ class PrinterInfoOrcaCad(unittest.TestCase):
 
 class AppPage(unittest.TestCase):
     def test_print_settings_needles(self):
-        for text in ("Customize", "Set this spool in Filament first", "Send to Orca-Cad", "Re-orient",
+        for text in ("Customize", "Set this spool in Filament first", "Re-orient",
                      'id="pspool"', 'id="pcustomrows"'):
             self.assertIn(text, PAGE)
         for text in ("Print settings", "Print now", "3MF files keep the designer's orientation"):
@@ -109,27 +109,6 @@ class AppPage(unittest.TestCase):
                 path.write_text(code)
                 run = subprocess.run([node, "--check", str(path)], capture_output=True, text=True)
             self.assertEqual(run.returncode, 0, run.stderr)
-
-
-class LinkFieldSaysWhy(unittest.TestCase):
-    def _problem(self, text):
-        node = shutil.which("node")
-        if not node:
-            self.skipTest("node not on PATH")
-        fn = re.search(r"function pnLinkProblem.*?\n}\n", PAGE, re.S).group(0)
-        run = subprocess.run([node, "-e", fn + "console.log(JSON.stringify(pnLinkProblem(%s)))" % json.dumps(text)],
-                             capture_output=True, text=True)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        return json.loads(run.stdout)
-
-    def test_unsupported_host_and_bad_text_get_a_message(self):
-        self.assertEqual(self._problem("https://example.org/m/1"),
-                         "This link isn't supported: paste a Printables link, or download the file and use Upload file.")
-        self.assertEqual(self._problem("hello"), "That doesn't look like a link")
-        self.assertEqual(self._problem("  "), "")
-
-    def test_server_error_is_shown_inline(self):
-        self.assertIn('pnLinkNote(e.message)', PAGE)
 
 
 if __name__ == "__main__":
@@ -225,18 +204,14 @@ class OnePageLayout(unittest.TestCase):
 
     def test_link_and_upload_share_the_top_row_and_copies_sit_in_the_model_panel(self):
         step1 = PAGE.index('id="step1"')
-        self.assertLess(PAGE.index('id="pnurl"'), step1)
         self.assertLess(PAGE.index('id="mfile"'), step1)
         self.assertGreater(PAGE.index('id="pncopies"'), step1)
         self.assertIn("copies", _body("paintSteps"))
 
     def test_queue_and_orca_cad_are_links_next_to_print(self):
-        for id_ in ("pnprint", "pnqueue", "porca"):
+        for id_ in ("pnprint", "pnqueue"):
             self.assertIn(f'id="{id_}"', PAGE)
-        self.assertLess(PAGE.index('id="porca"'), PAGE.index('id="pnresult"'))  # offered without a slice
-        self.assertGreater(PAGE.index('id="porca"'), PAGE.index('id="pnurl"'))
         self.assertEqual(PAGE.count('addEventListener("input", () => { pnStale(); paintSteps(); })'), 1)
-        self.assertIn('$("porca").onclick', PAGE)
         self.assertIn('$("pnqueue").onclick', PAGE)
 
     def test_closing_a_panel_still_slices(self):
@@ -276,7 +251,6 @@ class FinalReview(unittest.TestCase):
 
     def test_6_new_model_clears_orca_cad_and_copies(self):
         body = _body("pnNewModel")
-        self.assertIn("paintPorca()", body)
         self.assertIn('$("pncopies").value = 1', body)
 
     def test_7_none_fits_counts_printers_that_could_not_be_checked(self):
@@ -284,10 +258,6 @@ class FinalReview(unittest.TestCase):
         self.assertIn('"unknown"', gate)
         self.assertIn("none of your online printers matches", gate)
         self.assertIn("none of your printers matches", gate)
-
-    def test_8_thingiverse_links_are_accepted(self):
-        # The server takes both; the page text keeps naming Printables only (test_app_html: no "Thingiverse" in the page)
-        self.assertIn("(printables|thingiverse)\\.com", PAGE)
 
     def test_9_plate_picker_only_on_the_print_now_tab(self):
         auto = _body("pnAutoSlice")

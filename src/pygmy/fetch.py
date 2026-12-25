@@ -180,7 +180,13 @@ def printables(url):
         dl = _graphql(
             "mutation($id:ID!,$m:ID!){getDownloadLink(id:$id,printId:$m,fileType:stl,source:model_detail){ok output{link}}}",
             {"id": file_row["id"], "m": model_id})
-        with open_url(dl["data"]["getDownloadLink"]["output"]["link"]) as resp:
+        out = (dl.get("data") or {}).get("getDownloadLink") or {}
+        if not out.get("ok") or not out.get("output"):
+            errs = " ".join(m for e in out.get("errors") or [] for m in e.get("messages", []))
+            if "turnstile" in errs:
+                raise FetchError("Printables now asks for a human check before every download, so Pygmy can't fetch it: download the file there and upload it here")
+            raise FetchError("Printables refused the download" + (f" ({errs})" if errs else ""))
+        with open_url(out["output"]["link"]) as resp:
             return read_capped(resp)
     return _download_all(data["data"]["model"]["stls"], download)
 

@@ -28,7 +28,7 @@ class AppRouting(unittest.TestCase):
     """Task 6: a sliced file stays in Print now, only on printers it fits."""
     def test_upload_handler_keeps_a_sliced_file_in_print_now(self):
         handler = PAGE[PAGE.index('$("mfile").onchange'):]
-        handler = handler[:handler.index('async function pnFetch(')]
+        handler = handler[:handler.index("\n};")]
         self.assertRegex(handler, r"/\\\.gcode\\\.3mf\$/i\.test\(f\.name\)")
         self.assertIn("/upload/", handler)
         self.assertIn("pnSliced(", handler)
