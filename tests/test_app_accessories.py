@@ -41,6 +41,20 @@ class AppAccessories(unittest.TestCase):
         self.assertRegex(line, r"sl\.bay\.drying \? `[^`]*data-bstop")
         self.assertRegex(line, r"!sl\.empty \? `[^`]*data-bdry")
 
+    def test_power_ui(self):
+        for text in ('power: "Printer power"', 'id="camoff"', "Printer off", "Turn on", "Starting…", "Auto power off", "backdrop-filter: blur", "set_auto_off"):
+            self.assertIn(text, PAGE)
+        room = re.search(r"const ACC_KINDS_ROOM = (\[.*?\]);", PAGE).group(1)
+        self.assertNotIn("power", room)
+        self.assertRegex(PAGE, r'confirm\(`Turn off \$\{nameOf\(PRINTER\)\}\?`\)[^\n]*\n?[^\n]*accSend\(a\.id, "off"')
+
+    def test_power_overlay_robust(self):
+        self.assertIn("Printer didn't come online", PAGE)
+        self.assertRegex(PAGE, r"setTimeout\([^\n]*powerStarting[^\n]*\n?[^\n]*\}, 90000\)")
+        self.assertRegex(PAGE, r'rpc\("accessory_command", \{ id, action: "on" \}')
+        self.assertRegex(PAGE, r'\$\("camoff"\)\.onclick = e => \{ e\.stopPropagation\(\)')
+        self.assertIn("powerSawDown", PAGE)
+
     def test_no_bambu(self):
         self.assertNotIn("Bambu", PAGE.replace("Bambu Studio", ""))
 

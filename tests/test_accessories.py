@@ -121,6 +121,52 @@ class Store(Fixture):
         self.assertNotIn("climate.test_chamber", self.acc.states)
 
 
+class Power(Fixture):
+    def test_power_added_per_printer(self):
+        acc = self.add("p1", "power", "switch.test_relay")
+        self.assertEqual(acc["kind"], "power")
+        self.assertEqual(server.KINDS["power"], ("switch",))
+        self.assertEqual(server.ACC_ACTIONS["power"], ("on", "off"))
+
+    def test_power_rejected_for_room(self):
+        with self.assertRaisesRegex(server.ToolError, "printer"):
+            self.add("room", "power", "switch.test_relay")
+
+    def test_second_power_for_same_printer_rejected(self):
+        self.add("p1", "power", "switch.test_relay")
+        with self.assertRaisesRegex(server.ToolError, "already has a power"):
+            self.add("p1", "power", "switch.test_other")
+        self.add("p2", "power", "switch.test_other")
+
+    def test_power_state_on_off_unknown(self):
+        acc_id = self.add("p1", "power", "switch.test_relay")["id"]
+        self.assertEqual(server.power_state("p2"), "unknown")
+        self.assertEqual(server.power_state("p1"), "unknown")
+        for raw, want, text in (("on", "on", "On"), ("off", "off", "Off"), ("unavailable", "unknown", "Unavailable")):
+            self.post({"switch.test_relay": {"state": raw, "attributes": {}}})
+            self.assertEqual(server.power_state("p1"), want)
+            self.assertEqual(self.view(acc_id)["text"], text)
+        self.post({"switch.test_relay": {"state": "on", "attributes": {}}})
+        self.assertEqual(server.power_state("p1"), "on")
+        self.now += 100  # the integration stopped polling
+        self.assertEqual(server.power_state("p1"), "unknown")
+
+    def test_power_in_printer_info(self):
+        self.add("p1", "power", "switch.test_relay")
+        self.post({"switch.test_relay": {"state": "off", "attributes": {}}})
+        with mock.patch.object(server, "read_status", lambda alias: {}):
+            info = json.loads(server.tool_printer_info({"printer": "p1"})[0]["text"])
+        self.assertEqual(info["power"], "off")
+
+    def test_power_command_on_off_queued(self):
+        acc_id = self.add("p1", "power", "switch.test_relay")["id"]
+        call("accessory_command", id=acc_id, action="on")
+        cmds = server.ha_snapshot(-1)["accessories"]["commands"]
+        self.assertEqual([(c["entity_id"], c["action"]) for c in cmds], [("switch.test_relay", "on")])
+        with self.assertRaises(server.ToolError):
+            call("accessory_command", id=acc_id, action="speed", value=1)
+
+
 class Protocol(Fixture):
     def test_snapshot_carries_watch(self):
         self.assertNotIn("accessories", server.ha_snapshot(-1))

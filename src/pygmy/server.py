@@ -559,6 +559,132 @@ def watch_plates():
         time.sleep(5)
 
 
+AUTO_OFF_MODES = ("off", "end", "5", "15", "30", "60")  # "end" = cut as soon as a finished print sits idle
+HOT_C = 50
+POWER_WATCH = {}  # alias -> {"idle_since", "seen_print", "cut_at", "why"}: the timer lives in the server, not the app
+
+
+def auto_off_get(alias):
+    """This printer's auto power off mode; off unless the user chose one in its Options."""
+    try:
+        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='auto_off'", (alias,)).fetchone()
+    except (AttributeError, sqlite3.Error):
+        return "off"
+    return row[0] if row and row[0] in AUTO_OFF_MODES else "off"
+
+
+def tool_set_auto_off(args):
+    """Choose when this printer's power relay is cut by itself (printers with a power accessory only)."""
+    printer_id(args)
+    alias, value = args["printer"], args.get("value")
+    if not any(a["kind"] == "power" and a["printer"] == alias for a in accessories_load()):
+        raise ToolError(f"{alias} has no power accessory: add one in Options first")
+    if value not in AUTO_OFF_MODES:
+        raise ToolError("value must be one of: " + ", ".join(AUTO_OFF_MODES))
+    with DB:
+        DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'auto_off', ?)", (alias, value))
+    POWER_WATCH.pop(alias, None)
+    return as_text({"printer": alias, "auto_off": value})
+
+
+def auto_off_due(mode, idle_since, now, hot, drying, error, power):
+    """(cut, reason): should the relay be cut now. Pure, so the timer rules are tested without a clock."""
+    if mode not in AUTO_OFF_MODES or mode == "off":
+        return False, "auto power off is off"
+    if power != "on":
+        return False, "the printer's power is not on"
+    if idle_since is None:
+        return False, "the printer is not idle"
+    if error:
+        return False, "the printer has an error waiting"
+    if drying:
+        return False, "an AMS is drying"
+    if hot:
+        return False, "the nozzle or bed is still hot"
+    wait = 0 if mode == "end" else int(mode) * 60
+    if now - idle_since < wait:
+        return False, f"idle for less than {wait // 60} min"
+    return True, "idle long enough" if wait else "the print is finished"
+
+
+def _power_log(watch, why):
+    if watch.get("why") != why:  # once per change: a tick every 15 s must not flood the log
+        watch["why"] = why
+        print(f"auto power off: {why}", file=sys.stderr, flush=True)
+
+
+def power_tick(now):
+    """One round of auto power off for every printer that has a mode set."""
+    for alias in list(CFG["printers"]):
+        mode = auto_off_get(alias)
+        acc = next((a for a in accessories_load() if a["kind"] == "power" and a["printer"] == alias), None)
+        if mode == "off" or acc is None:
+            POWER_WATCH.pop(alias, None)
+            continue
+        watch = POWER_WATCH.setdefault(alias, {"idle_since": None, "seen_print": False, "cut_at": None, "why": None})
+        down = accessory_link_reason()
+        if down:
+            watch["idle_since"] = None
+            _power_log(watch, f"{alias}: skipped, {down}")
+            continue
+        try:
+            raw = status_of({"printer": alias})
+        except Exception as err:  # a printer that does not answer: nothing to judge
+            watch["idle_since"] = None
+            _power_log(watch, f"{alias}: skipped, no status ({err})")
+            continue
+        power = power_state(alias)
+        state = str(raw.get("state") or "").upper()
+        if state in ("RUNNING", "PAUSE", "PREPARE"):
+            watch["seen_print"], watch["saw_off"] = True, False
+        elif state in ("FINISH", "FAILED") and not watch.get("saw_off"):
+            # A finished state counts too: a restart must not forget the print. Not right after the relay came
+            # back on (saw_off): the printer may still report the last print's FINISH.
+            watch["seen_print"] = True
+        busy = state in ("RUNNING", "PAUSE", "PREPARE") or raw.get("connected") is not True or power != "on" \
+            or DB.execute("SELECT 1 FROM locks WHERE printer=?", (alias,)).fetchone() is not None
+        if busy:
+            watch["idle_since"] = None
+            if power != "on":
+                watch["cut_at"] = None
+                watch["seen_print"] = False  # the relay really went off: the next print starts afresh
+                watch["saw_off"] = watch.get("saw_off") or power == "off"
+        elif watch["idle_since"] is None:
+            watch["idle_since"] = now
+        temps = raw.get("temperatures") or {}
+        hot = any(type(temps.get(k)) in (int, float) and temps[k] > HOT_C for k in ("nozzle", "bed"))
+        drying = any(isinstance(u, dict) and u.get("drying") for u in raw.get("ams") or [])
+        error = bool(raw.get("hms_errors") or raw.get("idle_error"))
+        idle_since = watch["idle_since"] if (mode != "end" or watch["seen_print"]) else None
+        if state == "FAILED":
+            # The error text may still need reading, so a failed print is never cut. A print the user cancelled
+            # blocks too, until the next print: accepted.
+            _power_log(watch, f"{alias}: waiting, print failed, waiting for you")
+            continue
+        cut, why = auto_off_due(mode, idle_since, now, hot, drying, error, power)
+        if not cut:
+            _power_log(watch, f"{alias}: waiting, {why}")
+            continue
+        if watch["cut_at"] is not None and now - watch["cut_at"] < 120:
+            continue  # the off is queued; Home Assistant has not reported it yet
+        try:
+            tool_accessory_command({"id": acc["id"], "action": "off"})
+        except ToolError as err:
+            _power_log(watch, f"{alias}: could not cut power, {err}")
+            continue
+        watch["cut_at"] = now
+        print(f"auto power off: {alias} cut ({why})", file=sys.stderr, flush=True)
+
+
+def watch_power():
+    while True:
+        try:
+            power_tick(time.monotonic())
+        except Exception as err:  # the next round tries again
+            print(f"auto power off: {err}", file=sys.stderr, flush=True)
+        time.sleep(15)
+
+
 SPAGHETTI_RUNNING = False  # the detector thread is up: the app says so when it is not (Docker once lost it silently)
 WATCHES = {}
 
@@ -2968,6 +3094,8 @@ def tool_printer_info(args):
         "orca_cad": bool(CFG.get("orca_wake_url")),
         "default_slot": filaments[0]["slot"] if filaments else None,
         "connected": raw.get("connected"),
+        "power": power_state(alias),
+        "auto_off": auto_off_get(alias),
         "state": raw.get("state"),
         "free": reason is None,
         "not_free_reason": reason,
@@ -6178,7 +6306,7 @@ def tool_camera_urls(args):
     return as_text({"rtsp": rtsp, "kind": onboard.camera_kind(model_code(alias))})
 
 
-KINDS = {"heater": ("climate", "controller"), "fan": ("fan",), "light": ("light",), "switch": ("switch",), "dryer": ("dryer",)}
+KINDS = {"heater": ("climate", "controller"), "fan": ("fan",), "light": ("light",), "switch": ("switch",), "dryer": ("dryer",), "power": ("switch",)}
 # Copy of HA automation haibos_v2_ams_profile (variables.profiles); keep both aligned.
 DRY_PROFILES = (  # (filament, °C, hours, target RH %), first substring match wins
     ("PLA", 55, 6, 35), ("PETG", 65, 12, 30), ("ABS", 65, 4, 30), ("ASA", 65, 4, 25),
@@ -6446,6 +6574,17 @@ def accessory_reason(acc):
     return None
 
 
+def power_state(alias):
+    """'on' or 'off' from the printer's power relay in Home Assistant; 'unknown' without one, or when HA cannot say."""
+    acc = next((a for a in accessories_load() if a["kind"] == "power" and a["printer"] == alias), None)
+    if acc is None or accessory_link_reason():
+        return "unknown"
+    ACC.expire()
+    with ACC.lock:
+        state = (ACC.states.get(acc["entity_id"]) or {}).get("state")
+    return state if state in ("on", "off") else "unknown"
+
+
 def accessory_view(acc, raw=None):
     ACC.expire()
     with ACC.lock:
@@ -6561,9 +6700,13 @@ def tool_accessory_add(args):
             raise ToolError("A chamber heater belongs to one printer, not the room: add it from that printer's Options")
         if kind == "dryer":
             raise ToolError("A filament dryer belongs to one printer, not the room: add it from that printer's Options")
+        if kind == "power":
+            raise ToolError("A printer's power relay belongs to one printer, not the room: add it from that printer's Options")
     else:
         printer_id(args)
         owner = args["printer"]
+    if kind == "power" and any(a["kind"] == "power" and a["printer"] == owner for a in accessories_load()):
+        raise ToolError(f"{owner} already has a power relay: remove it first")
     domain, device_id, name, members, listed = entity.split(".")[0], None, None, [], False
     held = dryer_devices()
     for stored in accessories_load():
@@ -6632,7 +6775,7 @@ def tool_accessory_remove(args):
     return as_text({"ok": True})
 
 
-ACC_ACTIONS = {"heater": ("heat", "off", "preset"), "fan": ("on", "off", "speed"), "light": ("on", "off"), "switch": ("on", "off"),
+ACC_ACTIONS = {"heater": ("heat", "off", "preset"), "fan": ("on", "off", "speed"), "light": ("on", "off"), "switch": ("on", "off"), "power": ("on", "off"),
                "dryer": ("dry", "off")}
 
 
@@ -6830,6 +6973,7 @@ APP_TOOLS = {
     "remove_printer": (tool_remove_printer, "", {}, True),
     "set_expert": (tool_set_expert, "", {}, True),
     "set_ha_share": (tool_set_ha_share, "", {}, True),
+    "set_auto_off": (tool_set_auto_off, "", {}, True),
     "accessory_entities": (tool_accessory_entities, "", {"required": []}, True),
     "accessory_add": (tool_accessory_add, "", {"required": []}, True),
     "accessory_rename": (tool_accessory_rename, "", {"required": []}, True),
@@ -6907,6 +7051,7 @@ def main():
     threading.Thread(target=keep_streams, daemon=True).start()
     if DB is not None:
         threading.Thread(target=watch_plates, daemon=True).start()
+        threading.Thread(target=watch_power, daemon=True).start()
     global SPAGHETTI_RUNNING
     if CFG["obico_url"] and env.get("PYGMY_LAN_BIND"):
         threading.Thread(target=watch_spaghetti, daemon=True).start()

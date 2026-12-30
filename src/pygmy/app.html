@@ -59,6 +59,9 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .chip { position: absolute; font-size: 13px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .cam .live { top: 12px; left: 12px; } .cam .live::before { content: "● "; color: var(--bad); }
 .cam .age { bottom: 12px; right: 12px; font-family: var(--mono); }
+.cam .off { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #fff; font-size: 16px; border: 0; width: 100%; cursor: pointer; }
+.cam .off[hidden] { display: none; }
+.cam .off .btn { pointer-events: none; }
 .cam .msg { inset: 0; display: grid; place-items: center; color: #9aa; font-size: 14px; position: absolute; }
 /* Camera / print-preview pager: one page at a time, dots below. The second page hides when there is no preview. */
 .pages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -257,7 +260,8 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <div class="pager" id="pager">
     <div class="pages" id="pages">
       <div class="cam"><img id="cam" alt="Printer camera"><video id="camvideo" autoplay muted playsinline hidden></video><span class="msg" id="cammsg">Camera…</span>
-        <span class="chip live">LIVE</span><span class="chip age" id="camage">–</span></div>
+        <span class="chip live">LIVE</span><span class="chip age" id="camage">–</span>
+        <button class="off" id="camoff" hidden><span id="camofftxt">Printer off</span><span class="btn primary" id="camoffbtn">Turn on</span></button></div>
       <div class="prevpage" id="prevpage" hidden><img id="previmg" alt="Preview of the print"></div>
     </div>
     <div class="dots" id="pdots" hidden><i class="on"></i><i></i></div>
@@ -652,6 +656,7 @@ let PRINTER = "", PRINTERS = [], PUBLIC_URL = "";
 const STATE = { RUNNING: "printing", PAUSE: "paused", PREPARE: "preparing", FINISH: "finished", FAILED: "stopped", IDLE: "idle", SLICING: "preparing" };
 const SPEED = { 1: "Silent", 2: "Standard", 3: "Sport", 4: "Ludicrous" };
 const $ = id => document.getElementById(id);
+let powerStarting = false;  // turn-on sent: "Starting…" until the printer reports connected
 let token = null, last = {}, busy = false, onYes = null, offNo = null, askAgain = null, info = null;
 try { token = localStorage.getItem("pygmy_token"); PRINTER = localStorage.getItem("pygmy.printer") || PRINTER; } catch (e) {}
 // Setup link: /app#k=<key> stores the key once and removes it from the address bar.
@@ -806,7 +811,7 @@ function render(s) {
   $("xyzabs").hidden = jogStyle; $("xyzjog").hidden = !jogStyle;
   if (jogStyle) { kposLine(s); kstepOpts(); }
   $("online").style.setProperty("--dot", s.connected ? "var(--accent)" : "var(--bad)");
-  $("online").innerHTML = lineOf(s);
+  $("online").innerHTML = lineOf(s); paintCamOff();
   const t = { ...(s.temperatures || {}) };
   t.nozzle_target = held("nozzle_target", t.nozzle_target); t.bed_target = held("bed_target", t.bed_target);
   $("noz").textContent = Math.round(t.nozzle ?? 0); $("nozt").textContent = `/${Math.round(t.nozzle_target ?? 0)} °C`;
@@ -1745,7 +1750,7 @@ function paintHead(info) {
   svg.querySelectorAll(".filon").forEach(g => g.style.display = c ? "" : "none");
 }
 const refreshFil = () => token && !document.hidden && rpc("printer_info", {}).then(i => {
-  info = holdSpool(i); paintHead(info);
+  info = holdSpool(i); paintHead(info); paintCamOff();
   if (info.tested === false && expert) setExpert(false);  // an untested model keeps Expert mode off
   if (!$("opts").hidden || !$("sets").hidden) paintOpts();
 }).catch(() => {});
@@ -2710,7 +2715,7 @@ function selectPrinter(a) {
   if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); loadQueue(); }
   $("pname").textContent = nameOf(a); refreshFil();
   if ($("tab-fil").offsetParent) loadFil();
-  camAt = 0; $("cammsg").hidden = false; $("cam").removeAttribute("src");
+  camAt = 0; $("cammsg").hidden = false; $("cam").removeAttribute("src"); powerStop(); if (info) info.power = "unknown"; paintCamOff();
   prevJob = ""; showPreview(null);
   rpc("status", {}).then(render).catch(() => {});
 }
@@ -3112,14 +3117,14 @@ function paintFans() {
   }
 }
 // ---- Accessories: heater, fan, light and switch relayed through Home Assistant (printer's own, or room devices).
-const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch", dryer: "Filament dryer" };
+const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch", dryer: "Filament dryer", power: "Printer power" };
 const ACC_KINDS_ROOM = ["fan", "light", "switch"];
 const accAdd = { owner: null, kind: null, list: null, reason: "", token: 0, feed: null, link: null };  // the picker open in Options or Settings; feed: dryer just picked; link: dryer whose AMS is being changed
 const feedChooser = title => `<p class="note">${title}</p><div class="opts">` + (((last || {}).ams_units) || []).map(u => `<button class="btn" data-acc="feed" data-ams="${esc(u.unit)}">AMS ${esc(u.unit)}</button>`).join("")
   + `<button class="btn" data-acc="feed" data-ams="">None</button></div><div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
 const accOwned = owner => ((owner === "room" ? extra.room : extra.accessories) || []);
 function accOptions(owner) {
-  const items = accOwned(owner), kinds = owner === "room" ? ACC_KINDS_ROOM : Object.keys(ACC_KINDS);
+  const items = accOwned(owner), kinds = (owner === "room" ? ACC_KINDS_ROOM : Object.keys(ACC_KINDS)).filter(k => k !== "power" || !items.some(a => a.kind === "power"));
   let h = items.map(a => `<div class="row"><span>${esc(a.name)} <small class="note">· ${ACC_KINDS[a.kind] || esc(a.kind)}${a.kind === "dryer" ? ` · feeds ${a.ams ? "AMS " + esc(a.ams) : "no AMS"}` : ""}</small></span>`
     + `<span style="display: flex; gap: 8px"><button class="btn" data-acc="rename" data-id="${esc(a.id)}" data-name="${esc(a.name)}">Rename</button>`
     + (a.kind === "dryer" ? `<button class="btn" data-acc="link" data-id="${esc(a.id)}">Feeds</button>` : "")
@@ -3240,7 +3245,32 @@ $("dsgo").onclick = () => {
 };
 const dryStop = (a, bay) => accSend(a.id, "off", a.per_bay ? { bay } : undefined, "Drying stopped");
 const dryerAcc = id => (extra.accessories || []).find(a => a.id === id);
+const powerAcc = () => (extra.accessories || []).find(a => a.kind === "power");
+// The camera pane: blurred "Printer off" overlay while the relay is off, "Starting…" after Turn on until the printer answers.
+function paintCamOff() {
+  if (powerStarting && last) {
+    if (!last.connected) powerSawDown = true;
+    else if (powerSawDown || (info && info.power === "on")) powerStop();  // a stale connected:true right after Turn on must not clear it
+  }
+  const off = !!info && info.power === "off", show = off || powerStarting;
+  $("camoff").hidden = !show;
+  $("camofftxt").textContent = powerStarting ? "Starting…" : "Printer off";
+  $("camoffbtn").hidden = powerStarting;
+}
+for (const ev of ["touchstart", "touchmove", "touchend"]) $("camoff").addEventListener(ev, e => e.stopPropagation(), { passive: true });
+$("camoff").onclick = e => { e.stopPropagation(); const a = powerAcc(); if (a && !powerStarting) powerOn(a.id); else if (!a && !powerStarting) toast("No power accessory for this printer"); };
 let accOpen = null;  // id of the accessory whose sheet is open
+let powerSawDown = false, powerTimer = null;
+const powerStop = () => { powerStarting = false; powerSawDown = false; clearTimeout(powerTimer); };
+async function powerOn(id) {
+  powerStarting = true; powerSawDown = !(last && last.connected); paintCamOff();
+  clearTimeout(powerTimer);
+  powerTimer = setTimeout(() => { if (powerStarting) { powerStop(); paintCamOff(); toast("Printer didn't come online"); } }, 90000);
+  try { await rpc("accessory_command", { id, action: "on" }, false); toast("Turning on"); }
+  catch (e) { powerStop(); paintCamOff(); toast(e.message, 12000); return; }
+  refreshFil();
+}
+const powerOff = a => { if (!confirm(`Turn off ${nameOf(PRINTER)}?`)) return; powerStop(); paintCamOff(); return accSend(a.id, "off", undefined, "Turned off").then(() => refreshFil()); };
 const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", value === undefined ? { id, action } : { id, action, value }, false), ok);
 function paintAccTiles() {
   const items = extra.accessories || [], room = extra.room || [];
@@ -3293,7 +3323,7 @@ function paintAccSheet(force) {
   const on = a.state === "on";
   $("accbody").innerHTML = `<div class="row"><span>${esc(a.text || "–")}</span><button class="sw ${on ? "on" : ""}" id="accsw"></button></div>${note}`
     + (a.kind === "fan" && a.can_speed ? `<div class="row"><span style="width: 70px">Speed</span><input type="range" min="0" max="100" step="10" value="${a.speed || 0}" id="accspeed"><b style="width: 48px; text-align: right">${a.speed ?? "–"} %</b></div>` : "");
-  $("accsw").onclick = () => accSend(a.id, on ? "off" : "on");
+  $("accsw").onclick = () => a.kind === "power" ? (on ? powerOff(a) : powerOn(a.id)) : accSend(a.id, on ? "off" : "on");
   const r = $("accspeed");
   if (r) {
     r.onpointerdown = () => r.dataset.drag = "1";
@@ -3449,6 +3479,9 @@ function paintOpts() {
       (opts.map(([k, v, tool, arg]) =>
         `<div class="row"><span>${optLabel(k)}</span><button class="sw ${v ? "on" : ""}" data-k="${k}" data-tool="${tool}" data-arg="${arg}" data-v="${v}"></button></div>`).join("")
       || "<p>The printer has not reported its options yet.</p>")
+      + (powerAcc() && info ? `<div class="row"><span>Auto power off</span><select data-autooff>`
+          + [["off", "Off"], ["end", "At end of print"], ["5", "5 min"], ["15", "15 min"], ["30", "30 min"], ["60", "60 min"]].map(([v, t]) => `<option value="${v}"${v === (info.auto_off || "off") ? " selected" : ""}>${t}</option>`).join("")
+          + `</select></div><p class="note">Cuts the printer's power by itself once it is idle and cool. No confirmation is asked.</p>` : "")
       + (extra.spaghetti_engine === false ? `<p class="note bad">Spaghetti detection is not running on this server: nothing watches your prints.</p>` : "")
       + (flow ? `<div class="row"><span>Flow calibration</span><select data-flow>`
           + ["auto", "on", "off"].map(m => `<option value="${m}"${m === flow ? " selected" : ""}>${m[0].toUpperCase() + m.slice(1)}</option>`).join("")
@@ -3488,6 +3521,10 @@ function paintOpts() {
   for (const s of optAll("[data-flow]")) s.onchange = () => {
     const mode = s.value;
     act(() => rpc("set_print_option", { option: "pygmy_flow_cali", mode, idempotency_key: key() }), `Flow calibration ${mode}`);
+  };
+  for (const s of optAll("[data-autooff]")) s.onchange = () => {
+    const value = s.value;
+    act(() => rpc("set_auto_off", { value }).then(async () => { info = holdSpool(await rpc("printer_info", {})); paintOpts(); }), "Auto power off saved");
   };
   for (const s of optAll("[data-proc]")) s.onchange = () => {
     const process = s.value;
