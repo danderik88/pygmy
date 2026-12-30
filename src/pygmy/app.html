@@ -81,6 +81,7 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .sub { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .sect h2 { margin: 4px 0 0; font-size: 20px; font-weight: 600; }
 .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#acctiles:not([hidden]) { display: contents; }  /* accessory tiles flow in the same grid as Files, no empty half-rows */
 .tile { background: var(--panel); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 6px; border: 0; text-align: left; position: relative; min-width: 0; }
 button.tile { cursor: pointer; } button.tile:active { box-shadow: inset 0 0 0 1px var(--accent); }
 .tile .t { color: var(--muted); font-size: 15px; }
@@ -314,8 +315,8 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
         <circle cx="22" cy="22" r="6" fill="none" stroke="var(--muted)" stroke-width="2"/></svg></button>
     <button class="tile" id="optbtn"><span class="t">Options</span><span class="val" id="optv">–</span><span class="optdots" id="optdots"></span></button>
     <button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>
+    <div id="acctiles" hidden></div>
   </div>
-  <div class="grid" id="acctiles" style="margin-top: 12px" hidden></div>
   <div id="roomrow" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px" hidden></div>
   <div class="sheet" id="accsheet" hidden><div style="max-height: 92vh; overflow: auto">
     <h3 id="acctitle"></h3>
@@ -3117,7 +3118,7 @@ function paintFans() {
   }
 }
 // ---- Accessories: heater, fan, light and switch relayed through Home Assistant (printer's own, or room devices).
-const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "Switch", dryer: "Filament dryer", power: "Printer power" };
+const ACC_KINDS = { heater: "Chamber heater", fan: "Fan", light: "Light", switch: "General switch", dryer: "Filament dryer", power: "Printer power" };
 const ACC_KINDS_ROOM = ["fan", "light", "switch"];
 const accAdd = { owner: null, kind: null, list: null, reason: "", token: 0, feed: null, link: null };  // the picker open in Options or Settings; feed: dryer just picked; link: dryer whose AMS is being changed
 const feedChooser = title => `<p class="note">${title}</p><div class="opts">` + (((last || {}).ams_units) || []).map(u => `<button class="btn" data-acc="feed" data-ams="${esc(u.unit)}">AMS ${esc(u.unit)}</button>`).join("")
@@ -3275,7 +3276,7 @@ const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", va
 function paintAccTiles() {
   const items = extra.accessories || [], room = extra.room || [];
   $("acctiles").hidden = !items.length;
-  $("acctiles").innerHTML = items.map(a => `<button class="tile" data-accid="${esc(a.id)}"><span class="t">${esc(a.name)}</span>`
+  $("acctiles").innerHTML = items.map(a => `<button class="tile" data-accid="${esc(a.id)}"><span class="t">${a.kind === "power" ? "Power" : esc(a.name)}</span>`
     + `<span class="val">${esc(a.text || "–")}</span>`
     + (a.current != null && a.kind !== "dryer" ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
     + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
