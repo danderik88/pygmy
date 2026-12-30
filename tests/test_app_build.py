@@ -1,0 +1,26 @@
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import build_app  # noqa: E402
+
+
+class AppBuildTest(unittest.TestCase):
+    def test_app_html_is_built_from_parts(self):
+        current = (ROOT / "src/pygmy/app.html").read_bytes().decode("utf-8")
+        self.assertEqual(current, build_app.build(), "app.html is stale: run python3 tools/build_app.py")
+
+    def test_every_listed_part_exists(self):
+        for p in build_app.PARTS:
+            self.assertTrue((build_app.PARTS_DIR / p).is_file(), p)
+
+    def test_no_unlisted_part(self):
+        found = {f.relative_to(build_app.PARTS_DIR).as_posix()
+                 for f in build_app.PARTS_DIR.rglob("*") if f.is_file()}
+        self.assertEqual(found, set(build_app.PARTS))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -246,7 +246,7 @@ const R = { id: "a", name: "HA", ip: "192.0.2.5", replaces: null };
             self.assertIn(needle, page)
         for gone in ('id="pfilelist"', 'id="pfilemore"', "More…", "<h2>Files</h2>", "limit: 5", "limit: 0"):
             self.assertNotIn(gone, page)
-        self.assertIn('<button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>', page)
+        self.assertIn('<button class="tile" id="pfilesbtn"><span class="t">Files</span>', page)
         self.assertNotIn('id="pfiles"', page)
         self.assertIn("fileState.busyState = active ? s.state : null", page)
         click = re.search(r'\$\("pfilesbtn"\)\.onclick = .*?\n\};\n', page, re.S).group(0)

@@ -1,0 +1,389 @@
+</style>
+</head>
+<body>
+<div class="head" id="hdr">
+  <div><button class="picker" id="pick"><h1 id="pname">–</h1><span>▾</span></button><div class="online" id="online">Connecting…</div></div>
+  <button class="gear" id="setbtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+</div>
+<main>
+
+  <div class="pager" id="pager">
+    <div class="pages" id="pages">
+      <div class="cam"><img id="cam" alt="Printer camera"><video id="camvideo" autoplay muted playsinline hidden></video><span class="msg" id="cammsg">Camera…</span>
+        <span class="chip live">LIVE</span><span class="chip age" id="camage">–</span>
+        <button class="off" id="camoff" hidden><span id="camofftxt">Printer off</span><span class="btn primary" id="camoffbtn">Power on</span></button></div>
+      <div class="prevpage" id="prevpage" hidden><img id="previmg" alt="Preview of the print"></div>
+    </div>
+    <div class="dots" id="pdots" hidden><i class="on"></i><i></i></div>
+  </div>
+
+  <div class="alert" id="alert" hidden></div>
+  <p class="note" id="fprogp" hidden></p>
+
+  <div class="job">
+    <div class="fname" id="fname">–</div>
+    <div class="jobnote" id="jobnote" hidden></div>
+    <button class="btn" id="platefree" hidden style="margin-top: 12px">Plate is clear</button>
+    <div class="pct"><b id="pct">–</b><span id="left"></span></div>
+    <div class="bar"><i id="bar"></i></div>
+    <div class="sub"><span id="layer"></span><span id="eta"></span></div>
+    <div class="acts">
+      <button class="btn" id="pause" disabled>Pause</button>
+      <button class="btn stop" id="stop" disabled>Stop…</button>
+      <button class="btn" id="skipobj" hidden style="grid-column: 1 / -1">Skip objects</button>
+    </div>
+    <p class="note" id="pausenote" hidden></p>
+  </div>
+
+  <div class="sect"><h2>Device Control</h2></div>
+  <div class="grid">
+    <button class="tile tall" id="noztile">
+      <span class="t">Nozzle &amp; Extruder</span>
+      <span class="num"><span class="big" id="noz">–</span><span class="tgt" id="nozt"></span><span class="heat" id="heat" hidden>heating</span></span>
+      <svg id="head" viewBox="0 0 160 234" aria-hidden="true"></svg>
+      <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="gLight" x1="0" x2="1"><stop offset="0" stop-color="#efefec"/><stop offset=".8" stop-color="#e5e5e1"/><stop offset="1" stop-color="#d6d6d2"/></linearGradient>
+  <linearGradient id="gPale" x1="0" x2="1"><stop offset="0" stop-color="#e3e5e7"/><stop offset=".8" stop-color="#d8dbde"/><stop offset="1" stop-color="#c6c9cd"/></linearGradient><linearGradient id="gWarm" x1="0" x2="1"><stop offset="0" stop-color="#f1f0ec"/><stop offset=".8" stop-color="#e7e5e0"/><stop offset="1" stop-color="#d6d4ce"/></linearGradient>
+  <linearGradient id="gGrey" x1="0" x2="1"><stop offset="0" stop-color="#6e7175"/><stop offset=".8" stop-color="#66696d"/><stop offset="1" stop-color="#575a5e"/></linearGradient>
+  <linearGradient id="gDark" x1="0" x2="1"><stop offset="0" stop-color="#3a3c40"/><stop offset=".8" stop-color="#333539"/><stop offset="1" stop-color="#2a2c30"/></linearGradient>
+</defs></svg>
+    </button>
+    <button class="tile" id="bedtile"><span class="t">Bed</span><span class="big" id="bed">–</span><span class="tgt" id="bedt"></span><span class="tgt" id="chamb" hidden></span></button>
+    <button class="tile" id="light"><span class="t">Light</span><span class="val" id="lightv">–</span><span class="toggle" id="tog"></span></button>
+    <button class="tile" id="speedbtn" onclick="document.getElementById('speeds').hidden = false"><span class="t">Speed</span><span class="val" id="speed">–</span></button>
+    <div class="tile"><span class="t">Errors</span><span class="val" id="hms">–</span></div>
+    <button class="tile" id="xyzbtn" onclick="document.getElementById('xyz').hidden = false"><span class="t">Motion</span><span class="val">XYZ</span>
+      <svg class="ico" viewBox="0 0 44 44" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"><path d="M22 6v32M6 22h32M22 6l-4 4M22 6l4 4M22 38l-4-4M22 38l4-4M6 22l4-4M6 22l4 4M38 22l-4-4M38 22l-4 4"/></svg></button>
+    <button class="tile" id="fanbtn"><span class="t">Fans</span><span class="val" id="fanv">–</span>
+      <svg class="ico" id="fanico" viewBox="0 0 44 44"><circle cx="22" cy="22" r="20" fill="none" stroke="var(--muted)" stroke-opacity=".3" stroke-width="2"/>
+        <g class="blades" fill="var(--accent)"><path d="M22 22c-2-7 0-13 5-13s3 8-5 13z"/><path d="M22 22c7-2 13 0 13 5s-8 3-13-5z"/><path d="M22 22c2 7 0 13-5 13s-3-8 5-13z"/><path d="M22 22c-7 2-13 0-13-5s8-3 13 5z"/></g>
+        <circle cx="22" cy="22" r="3" fill="var(--panel)"/></svg></button>
+    <button class="tile" id="spoolbtn" onclick="document.querySelector('[data-t=tab-fil]').click()"><span class="t">Spool</span><span class="val" id="spoolv">–</span><span class="amsmini" id="amsmini" hidden></span>
+      <svg class="ico" viewBox="0 0 44 44"><circle cx="22" cy="22" r="18" fill="none" stroke="var(--muted)" stroke-opacity=".3" stroke-width="5"/>
+        <circle id="spoolring" cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 22 22)"/>
+        <circle cx="22" cy="22" r="6" fill="none" stroke="var(--muted)" stroke-width="2"/></svg></button>
+    <button class="tile" id="optbtn"><span class="t">Options</span><span class="val" id="optv">–</span><span class="optdots" id="optdots"></span></button>
+    <button class="tile" id="pfilesbtn"><span class="t">Files</span>
+      <svg class="ico" viewBox="0 0 44 44" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"><path d="M5 12a3 3 0 0 1 3-3h9l4 5h14a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg></button>
+    <div id="acctiles" hidden></div>
+  </div>
+  <div id="roomrow" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px" hidden></div>
+  <div class="sheet" id="accsheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3 id="acctitle"></h3>
+    <div id="accbody" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" id="accdone">Done</button>
+  </div></div>
+  <div class="sheet" id="filesheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <div style="position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--panel); padding: 4px 0 10px">
+      <h3 id="filestitle">Files</h3><button class="btn" id="filesdone" style="flex: none">Done</button></div>
+    <p class="note" style="margin: 0 0 8px">The last 20 jobs on this printer.</p>
+    <div id="filesall" class="frows"></div>
+    <p class="note" id="filesallnote" hidden></p>
+  </div></div>
+  <div id="bigthumb" hidden><button class="btn" id="bigthumbdone">Done</button><img id="bigthumbimg" alt=""></div>
+  <div class="sheet" id="skipsheet" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Skip objects</h3>
+    <p class="note" id="skipnote" hidden></p>
+    <svg id="skipmap" hidden style="width: 100%; max-height: 62vh; background: var(--bg); border-radius: 10px"></svg>
+    <div id="skiplist" style="display: flex; flex-direction: column; gap: 6px"></div>
+    <button class="btn primary" id="skipgo" disabled>Skip objects</button>
+    <button class="btn" onclick="document.getElementById('skipsheet').hidden = true">Close</button>
+  </div></div>
+  <div class="sheet" id="speeds" hidden><div>
+    <h3>Print speed</h3>
+    <div class="opts" id="speedopts"></div>
+    <button class="btn" onclick="document.getElementById('speeds').hidden = true">Done</button>
+  </div></div>
+  <div class="sheet" id="fans" hidden><div>
+    <h3>Fans</h3>
+    <div id="fanrows"></div>
+    <button class="btn" onclick="document.getElementById('fans').hidden = true">Done</button>
+  </div></div>
+  <div class="sheet" id="lights" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Lights</h3>
+    <div id="lightrows" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" onclick="document.getElementById('lights').hidden = true">Done</button>
+  </div></div>
+  <div class="sheet" id="opts" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Options</h3>
+    <div id="optrows" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" onclick="document.getElementById('opts').hidden = true">Done</button>
+  </div></div>
+  <div hidden>
+  </div>
+
+  <!-- Move: a popup with camera and controls, like the printer app's XYZ page. -->
+  <div class="sheet" id="xyz" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>XYZ</h3>
+    <img id="xyzcam" alt="Printer camera" style="width: 100%; aspect-ratio: 16/9; object-fit: cover; border-radius: 12px; background: #000">
+    <!-- Printers that don't report their position: absolute moves checked against the model's limits. -->
+    <div id="xyzabs">
+      <div class="acts"><button class="btn" id="homexy">Home XY</button><button class="btn" id="homeall">Home all</button></div>
+      <div class="pos" id="pos">–</div>
+      <div class="jstep" id="jstep"></div>
+      <p class="note" style="margin-top: 10px">Pygmy can't see where the head is: the printer doesn't report its position. Moves are checked against the model's limits, but a move made from the printer screen is invisible to Pygmy. Watch the camera while moving.</p>
+      <div class="jog" id="jog">
+        <i></i><button class="btn" data-a="y" data-d="1">Y+</button><i></i><button class="btn" id="zup" data-a="z" data-d="1">Z ↑</button>
+        <button class="btn" data-a="x" data-d="-1">X−</button><i></i><button class="btn" data-a="x" data-d="1">X+</button><i></i>
+        <i></i><button class="btn" data-a="y" data-d="-1">Y−</button><i></i><button class="btn" id="zdn" data-a="z" data-d="-1">Z ↓</button>
+      </div>
+    </div>
+    <!-- Klipper: relative jog from the printer's own position, like Mobileraker. -->
+    <div id="xyzjog" hidden>
+      <div class="acts"><button class="btn" id="khomexy">Home XY</button><button class="btn" id="khomeall">Home all</button></div>
+      <button class="btn" id="kmotors" style="margin-top: 12px">Motors off</button>
+      <div class="pos" id="kpos">–</div>
+      <div class="jstep" id="kstep"></div>
+      <div class="jog" id="kjog">
+        <i></i><button class="btn" data-a="y" data-d="1">Y+</button><i></i><button class="btn" data-a="z" data-d="1">Z+</button>
+        <button class="btn" data-a="x" data-d="-1">X−</button><i></i><button class="btn" data-a="x" data-d="1">X+</button><i></i>
+        <i></i><button class="btn" data-a="y" data-d="-1">Y−</button><i></i><button class="btn" data-a="z" data-d="-1">Z−</button>
+      </div>
+    </div>
+    <button class="btn" onclick="document.getElementById('xyz').hidden = true">Done</button>
+  </div></div>
+
+</main>
+<div class="sheet" id="platesheet" hidden><div style="max-height: 92vh; overflow: auto">
+  <h3>Which plate?</h3>
+  <p class="note">This project has several plates. Pick the one to print.</p>
+  <div id="platecards" style="display: flex; flex-direction: column; gap: 12px"></div>
+  <button class="btn" onclick="document.getElementById('platesheet').hidden = true; PN.pickerFor = null">Cancel</button>
+</div></div>
+
+<section class="pane" id="tab-new" hidden>
+  <div class="row"><div><h2 style="margin:0">Print now</h2><button class="picker" id="pnpick"><h1 id="pnpname" style="font-size:16px">–</h1><span>▾</span></button></div><span style="display:flex;gap:8px"><button class="btn" id="pnclear" hidden>Cancel</button><button class="btn" id="filesbtn">Files</button></span></div>
+
+  <div class="card" id="pnready" hidden></div>
+
+  <div class="card" id="pnin">
+    <div class="inrow">
+      <label class="btn" style="text-align:center;flex:1">Upload file<input id="mfile" type="file" accept=".stl,.3mf,.step,.stp" hidden></label>
+    </div>
+    <p class="note" id="s1status" hidden></p>
+  </div>
+
+  <div class="step" id="step1" hidden>
+    <div class="card">
+      <p class="stepsum" id="s1sum"><span id="s1sumtext"></span><a href="#" data-edit="1" title="Edit model">✎</a></p>
+      <div class="stepbody">
+        <label class="fld">Copies<input id="pncopies" type="number" min="1" max="20" value="1" inputmode="numeric"></label>
+        <div class="row" id="s1file" hidden><span class="fname" id="s1name"></span><span class="opts" id="s1cols"></span></div>
+        <div class="fld" id="s1files" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step" id="step2" hidden>
+    <div class="card">
+      <p class="stepsum" id="s2sum"><span id="s2sumtext"></span><a href="#" data-edit="2" title="Edit printer, filament and settings">✎</a></p>
+      <div class="stepbody">
+        <label class="fld">Printer<select id="pnprinter"></select></label>
+        <div id="pnspools" style="display:flex;flex-direction:column;gap:10px"></div>
+        <p class="note" id="pnnoams" hidden>This printer prints in one colour.</p>
+        <p class="note" id="pnplate"></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="step" id="step3" hidden>
+    <div class="card" id="psettings">
+      <b>Print settings</b>
+      <div class="stepbody">
+        <div class="opts"><button class="opt on" id="pnorig">Original</button><button class="opt" id="pnstd">Standard</button><button class="opt" id="pncustom">Customize</button></div>
+        <p class="note" id="pnmodenote"></p>
+        <input type="checkbox" id="pcustom" hidden>
+        <div id="pcustomrows" style="display:flex;flex-direction:column;gap:10px" hidden>
+          <label class="fld">Supports<select id="psup"><option value="off">Off</option><option value="auto" selected>Auto</option><option value="everywhere">Everywhere</option></select></label>
+          <label class="fld">Quality<select id="pqual"><option value="fast">Fast</option><option value="normal" selected>Normal</option><option value="fine">Fine</option></select></label>
+          <label class="fld" id="pprocessrow" hidden>Print profile<select id="pprocess"><option value="">Standard (by quality)</option></select></label>
+          <label class="fld">Infill %<input id="pinfill" type="number" min="0" max="100" value="15" inputmode="numeric"></label>
+          <label class="fld">Pattern<select id="ppat"><option value="grid" selected>Grid</option><option value="gyroid">Gyroid</option><option value="cubic">Cubic</option><option value="honeycomb">Honeycomb</option><option value="line">Line</option></select></label>
+          <label class="fld">Walls<input id="pwalls" type="number" min="1" max="6" value="2" inputmode="numeric"></label>
+          <label class="fld">Plate type<select id="pplate"></select></label>
+          <label class="row" style="justify-content:flex-start;gap:10px"><input type="checkbox" id="preorient">Re-orient</label>
+          <p class="note">3MF files keep the designer's orientation</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="step" id="step4">
+    <div class="card">
+      <div class="stepbody">
+        <button class="btn primary" id="pnslice">Slice</button>
+        <p class="note" id="pnsliceprog" hidden></p>
+        <div id="pnresult" hidden>
+          <div id="pnplates" hidden></div>
+          <img id="pnthumb" alt="Preview of the sliced plate" hidden>
+          <p id="pnmeta" style="margin:0"></p>
+          <p class="note" id="pnwarn" hidden></p>
+          <p class="note" id="pnbusy" hidden>The printer is busy: add this job to its queue.</p>
+          <div id="pnacts"><button class="btn primary" id="pnprint">Print</button><p class="sublinks"><button class="lnk" id="pnqueue">Add to queue ▸</button></p></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="queue">
+    <span class="t">Queue · <span id="queuename"></span></span>
+    <div id="queuelist"><p class="note">Loading…</p></div>
+  </div>
+</section>
+
+<section class="pane" id="filesview" hidden>
+  <div class="row"><button class="btn" id="filesback">‹ Back</button><h2 style="margin:0;font-size:22px">Files</h2><i></i></div>
+  <div class="card" id="filescard"><p class="note">Loading…</p></div>
+</section>
+
+<section class="pane" id="tab-fil" hidden>
+  <h2>Filament</h2>
+  <div class="card" id="amscard" hidden>
+    <div class="amstabs" id="amstabs"></div>
+    <div class="amshead"><b id="amsname"></b><span class="hum" id="amshum"></span></div>
+    <div class="spools" id="amsspools"></div>
+    <div class="acts" id="amsdry"></div>
+  </div>
+  <p class="note" id="fprog" hidden></p>
+  <div class="card" id="fedit"><span class="t" id="ftitle">External spool</span><span class="val" id="fspool">–</span>
+    <label class="fld">Vendor<select id="fvendor"></select></label>
+    <label class="fld">Filament<select id="fprof"></select></label>
+    <label class="fld">Colour<span class="colrow"><select id="fcol"></select><input type="color" id="fpick" aria-label="Pick any colour"></span></label>
+    <div class="acts" id="fslotacts" hidden><button class="btn" id="fread">Read filament</button></div>
+    <div class="acts" id="fexacts"><button class="btn" id="fload">Load</button><button class="btn" id="funload">Unload</button></div>
+    <p class="note" id="fwhy" hidden></p></div>
+  <p class="note">Each choice is saved when tapped. Orca-Cad reads it from Pygmy. Nozzle and plate: tap their tiles in Printer.</p>
+</section>
+
+<section class="pane" id="tab-ov" hidden>
+  <div class="head"><h2>Overview</h2><button class="gear" id="ovset" aria-label="Settings"></button></div>
+  <div class="ovpick" id="ovpick"></div>
+  <div class="ovgrid" id="ovgrid"></div>
+</section>
+
+<nav class="tabs">
+  <button data-t="tab-new"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M12 3 20 7.5v9L12 21l-8-4.5v-9z M4 7.5l8 4.5 8-4.5 M12 12v9"/></svg>Print now</button>
+  <button data-t="main" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8 M12 8v5 M7 17h10"/></svg>Printer</button>
+  <button data-t="tab-fil"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg>Filament</button>
+  <button data-t="tab-ov"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><rect x="3" y="4" width="8" height="7" rx="1.5"/><rect x="13" y="4" width="8" height="7" rx="1.5"/><rect x="3" y="13" width="8" height="7" rx="1.5"/><rect x="13" y="13" width="8" height="7" rx="1.5"/></svg>Overview</button>
+</nav>
+
+<div class="sheet" id="login" hidden><div>
+  <h3>Welcome to Pygmy</h3>
+  <p>Type the 6-digit code from <b>Settings (gear) → Devices → Add a device</b> on a device that already uses Pygmy, or paste the key you got when Pygmy was set up. It is stored only on this device, and Pygmy asks for it once.</p>
+  <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="key" type="text" class="secret" placeholder="6-digit code or key">
+  <button class="btn primary" id="save">Save</button>
+</div></div>
+
+<div class="sheet" id="confirm" hidden><div>
+  <h3 id="ctitle">Stop the print?</h3>
+  <img id="cthumb" alt="Preview of the sliced plate" hidden>
+  <img id="cphoto" alt="Plate photo" hidden>
+  <p id="csum" style="white-space: pre-line"></p>
+  <div id="cspools" hidden></div>
+  <p class="note bad" id="cspoolnote" style="white-space: pre-line" hidden></p>
+  <button class="btn stop" id="cyes">Yes, stop</button>
+  <button class="btn" id="cno">Cancel</button>
+</div></div>
+
+<div class="sheet" id="dev" hidden><div>
+  <h3 id="dtitle"></h3>
+  <p class="note">Target temperature (°C)</p>
+  <div class="acts"><input id="dtemp" type="number" inputmode="numeric" min="0"><button class="btn primary" id="dset">Set</button></div>
+  <button class="btn" id="doff">Turn off</button>
+  <div id="dch" hidden><p class="note" id="dchnote">Chamber target (°C)</p>
+    <div class="acts"><input id="dchtemp" type="number" inputmode="numeric" min="0"><button class="btn primary" id="dchset">Heat</button></div>
+    <button class="btn" id="dchoff">Chamber off</button></div>
+  <div id="dnoz"><p class="note">Nozzle</p><div class="opts" id="fdia"></div><div class="opts" id="ftype" style="margin-top:8px"></div></div>
+  <div id="dbed"><p class="note">Plate</p><div class="opts" id="fplate"></div></div>
+  <p class="note">Nozzle and plate are saved when tapped. Orca-Cad reads them from Pygmy.</p>
+  <button class="btn" id="dclose">Close</button>
+</div></div>
+
+<div class="sheet" id="warn" hidden><div>
+  <h3>Check this filament</h3>
+  <div id="wtext"></div>
+  <label class="note"><input type="checkbox" id="wdont"> Don't show again for this filament</label>
+  <div class="acts"><button class="btn" id="wcancel">Cancel</button><button class="btn primary" id="wok">Use it</button></div>
+</div></div>
+
+<div class="sheet" id="sets" hidden><div style="max-height: 92vh; overflow: auto">
+    <h3>Settings</h3>
+    <div id="setrows" style="display: flex; flex-direction: column; gap: 14px"></div>
+    <button class="btn" onclick="document.getElementById('sets').hidden = true">Done</button>
+  </div></div>
+<div class="sheet" id="printers" hidden><div>
+  <h3>Printers</h3>
+  <div id="plist"></div>
+</div></div>
+
+<div class="sheet" id="addprinter" hidden><div style="max-height: 92vh; overflow: auto">
+  <h3>Add printer</h3>
+  <div id="apfind" style="display: flex; flex-direction: column; gap: 14px"><p>Looking for printers on the network…</p></div>
+  <div class="acts" id="apbtns"><button class="btn" id="apipbtn">Enter IP</button></div>
+  <div id="apipstep" hidden style="display: flex; flex-direction: column; gap: 14px">
+    <p class="note">Pygmy checks what answers at that address: a Klipper printer (Moonraker) or one that needs an access code.</p>
+    <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apip0" placeholder="Printer IP" inputmode="decimal">
+    <div class="acts"><button class="btn" id="apback">Cancel</button><button class="btn primary" id="apnext">Next</button></div>
+  </div>
+  <style>#apform .fld { display: flex; flex-direction: column; gap: 6px } #apform.klipper .bambu { display: none !important } #apform:not(.klipper) .kl { display: none !important }</style>
+  <div id="apform" hidden style="display: flex; flex-direction: column; gap: 14px">
+    <p class="note kl">Pygmy finds Klipper printers when Moonraker answers on port 7125 (Mainsail or Fluidd running means it does). Temperature limits come from the printer's own printer.cfg.</p>
+    <p class="note bambu">On the printer: Settings, Network, turn on LAN-only mode and Developer Mode. The access code is on the same screen.</p>
+    <p class="note bambu">Put a USB stick or SD card (FAT32) in the printer: Pygmy sends prints to it. Newer printers (P2S, H2 series) keep files in internal memory that Pygmy can't reach, so they need one too.</p>
+    <p class="note" id="apmodel"></p>
+    <label class="note fld">Name, as Pygmy shows it
+    <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apname" placeholder="e.g. E3K">
+    </label>
+    <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apcode" class="bambu" type="text" maxlength="8" placeholder="Access code">
+    <p class="note bambu">On the printer: Settings → Network → Access code</p>
+    <label class="note fld kl">Model
+    <select id="apkmodel"></select>
+    </label>
+    <label class="note fld kl" id="apklabelwrap" hidden>What printer is it?
+    <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apklabel" placeholder="What printer is it? e.g. Ender 3, modded" maxlength="60">
+    </label>
+    <details class="kl"><summary class="note">Advanced</summary><div style="display: flex; flex-direction: column; gap: 14px; margin-top: 10px">
+      <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apkport" placeholder="Moonraker port" inputmode="numeric" value="7125">
+      <input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apkkey" class="secret" placeholder="API key (only if Moonraker asks for one)">
+    </div></details>
+    <label class="note bambu" id="apenclwrap" hidden><input type="checkbox" id="apencl"> P1S enclosure kit fitted</label>
+    <p class="note" id="apipwrap" hidden><input autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" data-1p-ignore data-lpignore="true" data-form-type="other" id="apip" placeholder="Printer IP" inputmode="numeric"></p>
+    <div class="acts"><button class="btn" id="apcancel">Cancel</button><button class="btn primary" id="apadd">Add</button></div>
+  </div>
+</div></div>
+
+<div class="sheet" id="platepick" hidden><div>
+  <h3>Which plate is on the printer?</h3>
+  <p class="note" id="ppnote"></p>
+  <div class="opts" id="ppopts"></div>
+  <button class="btn" id="ppclose">Cancel</button>
+</div></div>
+
+<div class="sheet" id="dry" hidden><div>
+  <h3 id="drytitle">Dry AMS</h3>
+  <label class="fld">Temperature<select id="drytemp"></select></label>
+  <label class="fld">Hours<select id="dryhours"></select></label>
+  <button class="btn primary" id="drygo">Start drying</button>
+  <p class="note" id="drywhy" hidden></p>
+  <button class="btn" id="dryclose">Cancel</button>
+</div></div>
+
+<div class="sheet" id="drysheet" hidden><div style="max-height: 92vh; overflow: auto">
+  <h3 id="dstitle">Dry</h3>
+  <div class="opts" id="dspre"></div>
+  <p class="note" id="dshint"></p>
+  <label class="fld">Temperature (°C)<input id="dstemp" type="number" inputmode="decimal"></label>
+  <label class="fld" id="dshwrap">Hours<input id="dshours" type="number" inputmode="decimal"></label>
+  <button class="btn primary" id="dsgo">Start drying</button>
+  <button class="btn" id="dsclose">Cancel</button>
+</div></div>
+
+<div class="sheet" id="orcasheet" hidden><div style="max-height: 92vh; overflow: auto">
+  <h3>Orca Cloud</h3>
+  <div id="orcacloud"></div>
+  <button class="btn" data-act="orcaclose">Done</button>
+</div></div>
+
+<div class="toast" id="toast" hidden></div>
+

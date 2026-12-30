@@ -59,12 +59,12 @@ Container deployment uses `docker-compose.yml` (services `app` and `slicer`); `.
 | Area | Key names |
 |---|---|
 | Imports, globals, SQL schema | `CFG`, `LINKS`, `DB`, `COMMAND_LOCK`, `SLICE_WAKE`, `STATUS_FIELDS`, `ACTIONS`, `SCHEMA` |
-| Printer helpers and print tracking | `ToolError`, `printer_id`, `link_of`, `alias_of`, `status_of`, `track_plate`, `print_history`, `tool_printer_files`, `tool_printer_file_thumb` |
+| Printer helpers and print tracking | `printer_id`, `link_of`, `alias_of`, `status_of`, `track_plate`, `print_history`, `tool_printer_files`, `tool_printer_file_thumb` |
 | Plates, power, spaghetti, lights, errors, status | `watch_plates`, `auto_off_get`, `auto_off_set`, `power_tick`, `watch_power`, `watch_spaghetti`, `tool_set_light`, `hms_handling`, `attention`, `tool_status`, `status_dict`, `tool_error_log`, `plate_photo` |
 | Database | `LockedDB`, `open_db`, `migrate_blobs` |
 | Profiles, safety locks, idempotency, confirm tokens, command send | `load_profile`, `check_temperature`, `check_chamber`, `assert_unlocked`, `settle_lock`, `blocked_reason`, `save`, `finish`, `wait_for_outcome`, `issue_token`, `consume_token`, `send_command`, `execute`, `simple_command` |
 | Small command tools | `tool_ignore`, `tool_prepare_stop`, `tool_confirm_stop`, `tool_set_temperature`, `tool_prepare_temperature` |
-| 3MF inspection and plate objects | `inspect_3mf`, `sliced_plate`, `plate_png`, `tool_plate_preview`, `tool_file_preview`, `objects_of_3mf`, `read_objects`, `plate_map`, `tool_print_objects` |
+| 3MF previews and plate objects (the pure 3MF reading lives in `threemf.py`) | `tool_plate_preview`, `tool_file_preview`, `read_objects`, `tool_print_objects` |
 | Upload, AMS slots, compatibility, filaments | `upload_file`, `plate_mismatch`, `pick_slot`, `multi_feed`, `check_compatible`, `printer_filaments`, `stored_spool` |
 | Printers list, Orca, printer info | `tool_list_printers`, `tool_rename_printer`, `orca_file`, `tool_orca_profiles`, `tool_orca_cloud`, `tool_printer_info` |
 | Print start | `plate_state`, `store_photo`, `tool_prepare_print_start`, `start_sheet`, `tool_prepare_reprint`, `tool_confirm_print_start` |
@@ -84,7 +84,43 @@ Container deployment uses `docker-compose.yml` (services `app` and `slicer`); `.
 DB tables in `SCHEMA`: `commands`, `locks`, `tokens`, `uploads`, `files`, `settings`,
 `print_requests`, `queue`, `models`, `prints`, `error_codes`.
 
+Modules split out of `server.py` (pure code, no server state; `server.py` re-exports every name, so `server.<name>` still works):
+
+| Module | What it holds |
+|---|---|
+| `errors.py` | `ToolError`, shared without import cycles |
+| `threemf.py` | 3MF reading: `inspect_3mf`, `sliced_plate`, `plate_png`, `objects_of_3mf`, `plate_map`, `filaments_of` |
+| `motion.py` | Motion math: `ENVELOPES`, `MODEL_ENVELOPE`, `plan_move`, `crosses`, `parked` |
+| `accessory_views.py` | Pure accessory views: `KINDS`, `ACC_ACTIONS`, `heater_view`, `dryer_fill`, `dryer_suggest`, `DRY_PROFILES` |
+| `ha_text.py` | `ha_english`, `HA_ENGLISH`: Italian refusals worded in English for Home Assistant |
+
 ## Map of `app.html` by area
+
+`src/pygmy/app.html` is generated. Edit the parts in `src/pygmy/app/`, run
+`python3 tools/build_app.py`, and commit both (a test fails if `app.html` is stale).
+The parts are concatenated in the order of `PARTS` in `tools/build_app.py`, all JS
+inside one `<script>`, so top-level scope is shared.
+
+| Part | Content |
+|---|---|
+| `head.html`, `style.css` | document head and the stylesheet |
+| `body.html` | markup: header, tabs, sheets |
+| `crash-guard.html`, `main-open.html`, `tail.html` | error-guard script, main `<script>` opener, closing tags |
+| `js/01-core.js` | state, pairing, toast, `key` |
+| `js/02-rpc-en.js` | `rpc`, `rpcReal`, IT to EN table |
+| `js/03-status-overview.js` | `render`, overview cards |
+| `js/04-poll-camera.js` | polling, pairing requests, camera |
+| `js/05-controls-spools.js` | preview, alerts, `act`, `ask`, spools |
+| `js/06-skip-objects.js` | skip objects |
+| `js/07-files-sheet.js` | files sheet, thumbnails, reprint |
+| `js/08-filament-editor.js` | filament editor, Orca Cloud, temperatures |
+| `js/09-print-now.js` | Print now steps, requests, plates |
+| `js/10-lists-printers.js` | ready/queue/files lists, printer menu, add printer |
+| `js/11-motion.js` | home and jog, fullscreen camera zoom |
+| `js/12-options-fans.js` | extra options, fans |
+| `js/13-accessories.js` | accessories, dryer, power |
+| `js/14-settings.js` | HA, notifications, devices, options sheet |
+| `js/15-expert-ams-boot.js` | Expert mode, AMS, prompts, boot |
 
 | Area | Key names |
 |---|---|
