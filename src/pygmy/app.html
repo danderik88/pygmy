@@ -262,7 +262,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
     <div class="pages" id="pages">
       <div class="cam"><img id="cam" alt="Printer camera"><video id="camvideo" autoplay muted playsinline hidden></video><span class="msg" id="cammsg">Camera…</span>
         <span class="chip live">LIVE</span><span class="chip age" id="camage">–</span>
-        <button class="off" id="camoff" hidden><span id="camofftxt">Printer off</span><span class="btn primary" id="camoffbtn">Turn on</span></button></div>
+        <button class="off" id="camoff" hidden><span id="camofftxt">Printer off</span><span class="btn primary" id="camoffbtn">Power on</span></button></div>
       <div class="prevpage" id="prevpage" hidden><img id="previmg" alt="Preview of the print"></div>
     </div>
     <div class="dots" id="pdots" hidden><i class="on"></i><i></i></div>
@@ -314,7 +314,8 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
         <circle id="spoolring" cx="22" cy="22" r="18" fill="none" stroke="var(--accent)" stroke-width="5" stroke-linecap="round" pathLength="100" stroke-dasharray="0 100" transform="rotate(-90 22 22)"/>
         <circle cx="22" cy="22" r="6" fill="none" stroke="var(--muted)" stroke-width="2"/></svg></button>
     <button class="tile" id="optbtn"><span class="t">Options</span><span class="val" id="optv">–</span><span class="optdots" id="optdots"></span></button>
-    <button class="tile" id="pfilesbtn"><span class="t">Files</span><span class="val">Last 20</span></button>
+    <button class="tile" id="pfilesbtn"><span class="t">Files</span>
+      <svg class="ico" viewBox="0 0 44 44" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round"><path d="M5 12a3 3 0 0 1 3-3h9l4 5h14a3 3 0 0 1 3 3v17a3 3 0 0 1-3 3H8a3 3 0 0 1-3-3z"/></svg></button>
     <div id="acctiles" hidden></div>
   </div>
   <div id="roomrow" style="margin-top: 12px; display: flex; flex-direction: column; gap: 10px" hidden></div>
@@ -326,6 +327,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <div class="sheet" id="filesheet" hidden><div style="max-height: 92vh; overflow: auto">
     <div style="position: sticky; top: -20px; z-index: 1; display: flex; justify-content: space-between; align-items: center; gap: 12px; background: var(--panel); padding: 4px 0 10px">
       <h3 id="filestitle">Files</h3><button class="btn" id="filesdone" style="flex: none">Done</button></div>
+    <p class="note" style="margin: 0 0 8px">The last 20 jobs on this printer.</p>
     <div id="filesall" class="frows"></div>
     <p class="note" id="filesallnote" hidden></p>
   </div></div>
@@ -3277,10 +3279,10 @@ function paintAccTiles() {
   const items = extra.accessories || [], room = extra.room || [];
   $("acctiles").hidden = !items.length;
   $("acctiles").innerHTML = items.map(a => `<button class="tile" data-accid="${esc(a.id)}"><span class="t">${a.kind === "power" ? "Power" : esc(a.name)}</span>`
-    + `<span class="val">${esc(a.text || "–")}</span>`
+    + `<span class="val">${a.kind === "power" && (a.text === "On" || a.text === "Off") ? "Power " + (a.text === "On" ? "off" : "on") : esc(a.text || "–")}</span>`
     + (a.current != null && a.kind !== "dryer" ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
     + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
-  for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
+  for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { const pw = items.find(a => a.id === t.dataset.accid); if (pw && pw.kind === "power" && (pw.text === "On" || pw.text === "Off")) return pw.text === "On" ? powerOff(pw) : (confirm(`Turn on ${nameOf(PRINTER)}?`) && powerOn(pw.id)); accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
   $("roomrow").hidden = !room.length;
   $("roomrow").innerHTML = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
     `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
