@@ -5,9 +5,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import ha_mqtt, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 STATUS = {"connected": True, "state": "RUNNING", "progress": 42, "remaining_time": 17, "layer_num": 3,
           "total_layers": 90, "subtask_name": "x", "speed_level": 2, "hms_count": 0, "chamber_light": True,
@@ -318,7 +318,7 @@ class OnlyOwnTopics(unittest.TestCase):
 
 class ServerHaAction(unittest.TestCase):
     def setUp(self):
-        server.CFG.update(printers={"a1": 1})
+        self.enterContext(installed(make_app(cfg={"printers": {"a1": 1}})))
 
     def test_actions_map_to_server_commands(self):
         done = {"printer": "a1", "action": "x", "outcome": "confirmed", "detail": ""}

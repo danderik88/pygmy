@@ -2,7 +2,6 @@
 import json
 import re
 import shutil
-import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -11,9 +10,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "src" / "pygmy"))
-from pygmy import ha_mqtt, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 PAGE = (ROOT / "src" / "pygmy" / "app.html").read_text()
 SERIAL = "00M09D470300123"
@@ -24,20 +23,13 @@ STATUS = {"state": "IDLE", "connected": True, "ams_units": [{
 
 class Fixture(unittest.TestCase):
     def setUp(self):
-        self.db = sqlite3.connect(":memory:")
-        self.db.execute("CREATE TABLE settings (printer TEXT, key TEXT, value TEXT, PRIMARY KEY (printer, key))")
-        for patch in (mock.patch.object(server, "DB", self.db),
-                      mock.patch.dict(server.CFG, {"printers": {"a1": 1, "p1s": 2}})):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.app = make_app(cfg={"printers": {"a1": 1, "p1s": 2}, "tokens": {}, "control": False})
+        self.enterContext(installed(self.app))
         self.bridge = ha_mqtt.HaBridge(None, 1883, None, None, ["a1", "p1s"], lambda a: STATUS if a == "a1" else {"state": "IDLE", "connected": True}, mock.Mock(),
                                        names={"a1": "Alpha", "p1s": "Bravo"}, shared=server.ha_shared)
-        patch = mock.patch.object(server, "HA", self.bridge)
-        patch.start()
-        self.addCleanup(patch.stop)
-        patch = mock.patch.object(server, "tool_camera_urls", lambda args: [{"text": json.dumps({"rtsp": "rtsp://192.0.2.9/" + args["printer"]})}])
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.app.ha = self.bridge
+        self.enterContext(mock.patch.object(
+            server, "tool_camera_urls", lambda args: [{"text": json.dumps({"rtsp": "rtsp://192.0.2.9/" + args["printer"]})}]))
 
     def set_share(self, alias, on):
         server.tool_set_ha_share({"printer": alias, "on": on})

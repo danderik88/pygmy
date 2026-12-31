@@ -1,7 +1,6 @@
 """Printer accessories relayed through the Home Assistant integration: store, protocol, app tools, status."""
 import json
 import os
-import sqlite3
 import sys
 import threading
 import unittest
@@ -14,7 +13,11 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
-from pygmy import ha_mqtt, server  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from pygmy import server  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from tools import accessories, power  # noqa: E402
+from testkit import FakeLink, installed, make_app, set_ha_mode  # noqa: E402
 
 TOKEN = "t" * 40
 CLIMATE = {"state": "heat", "name": "Chamber P1S",
@@ -30,23 +33,14 @@ def call(tool, **args):
 class Fixture(unittest.TestCase):
     def setUp(self):
         self.now = 1000.0
-        self.db = server.LockedDB(sqlite3.connect(":memory:", check_same_thread=False))
-        self.db.executescript(server.SCHEMA)
-        acc = server.AccessoryLink(clock=lambda: self.now)
-        for patch in (mock.patch.object(server, "DB", self.db),
-                      mock.patch.object(server, "ACC", acc),
-                      mock.patch.dict(server.CFG, {"printers": {"p1": 1, "p2": 2}, "tokens": {"ha": TOKEN}, "control": False}),
-                      mock.patch.object(server, "status_of", lambda args: {}),
-                      mock.patch.object(server, "tool_camera_urls", lambda args: [{"text": json.dumps({"rtsp": None})}])):
-            patch.start()
-            self.addCleanup(patch.stop)
-        self.acc = acc
-        acc.seen = self.now  # the integration is polling; tests of the unconnected case reset this
-        self.bridge = ha_mqtt.HaBridge(None, 1883, None, None, ["p1", "p2"], lambda a: {"state": "IDLE", "connected": True},
-                                       mock.Mock(), names={"p1": "One", "p2": "Two"}, shared=server.ha_shared)
-        patch = mock.patch.object(server, "HA", self.bridge)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.app = make_app(clock=lambda: self.now, links={"p1": FakeLink(), "p2": FakeLink()},
+                            cfg={"printers": {"p1": 1, "p2": 2}, "tokens": {"ha": TOKEN}, "control": False})
+        self.db, self.acc = self.app.db, self.app.acc
+        self.acc.seen = self.now  # the integration is polling; tests of the unconnected case reset this
+        self.bridge = self.app.ha = ha_mqtt.HaBridge(
+            None, 1883, None, None, ["p1", "p2"], lambda a: {"state": "IDLE", "connected": True},
+            mock.Mock(), names={"p1": "One", "p2": "Two"}, shared=server.ha_shared)
+        self.enterContext(installed(self.app))
 
     def add(self, printer="p1", kind="heater", entity="climate.test_chamber", **extra):
         args = {"kind": kind, "entity_id": entity, **extra}
@@ -60,7 +54,7 @@ class Fixture(unittest.TestCase):
         return next(a for a in server.status_dict({"printer": alias})["accessories"] if a["id"] == acc_id)
 
     def connected(self):
-        server.accessories_down()
+        accessories.accessories_down(self.app)
 
 
 class Store(Fixture):
@@ -68,7 +62,7 @@ class Store(Fixture):
         heater = self.add()
         fan = self.add("room", "fan", "fan.test_purifier")
         self.assertEqual(server.KINDS["heater"], ("climate", "controller"))
-        self.assertEqual(server.accessories_load()[0]["entity_id"], "climate.test_chamber")
+        self.assertEqual(accessories.accessories_load(self.app)[0]["entity_id"], "climate.test_chamber")
         one, two = server.status_dict({"printer": "p1"}), server.status_dict({"printer": "p2"})
         self.assertEqual([a["id"] for a in one["accessories"]], [heater["id"]])
         self.assertEqual(two["accessories"], [])
@@ -96,12 +90,12 @@ class Store(Fixture):
         with self.assertRaises(server.ToolError):
             self.add("nobody", "fan", "fan.x")
         call("accessory_remove", id=acc_id)
-        self.assertEqual(server.accessories_load(), [])
+        self.assertEqual(accessories.accessories_load(self.app), [])
 
     def test_controller_heater_stored_with_device(self):
         self.post(entities={"controller": [{"entity_id": "switch.test_auto", "device_id": "dev1", "name": "Chamber P2"}]})
         item = self.add("p2", "heater", "switch.test_auto")
-        self.assertEqual(server.accessories_load()[0]["device_id"], "dev1")
+        self.assertEqual(accessories.accessories_load(self.app)[0]["device_id"], "dev1")
         self.assertEqual(self.view(item["id"], "p2")["name"], "Chamber P2")
         with self.assertRaises(server.ToolError):  # a plain switch is no heater
             self.add("p1", "heater", "switch.other")
@@ -117,7 +111,7 @@ class Store(Fixture):
                 mock.patch.object(server, "fingerprint_dir", lambda: ROOT / "nowhere"), \
                 mock.patch.object(server, "store_path", lambda: ROOT / "nowhere.json"):
             server.tool_remove_printer({"printer": "p1"})
-        self.assertEqual({a["printer"] for a in server.accessories_load()}, {"p2", "room"})
+        self.assertEqual({a["printer"] for a in accessories.accessories_load(self.app)}, {"p2", "room"})
         self.assertNotIn("climate.test_chamber", self.acc.states)
 
 
@@ -140,22 +134,21 @@ class Power(Fixture):
 
     def test_power_state_on_off_unknown(self):
         acc_id = self.add("p1", "power", "switch.test_relay")["id"]
-        self.assertEqual(server.power_state("p2"), "unknown")
-        self.assertEqual(server.power_state("p1"), "unknown")
+        self.assertEqual(power.power_state(self.app, "p2"), "unknown")
+        self.assertEqual(power.power_state(self.app, "p1"), "unknown")
         for raw, want, text in (("on", "on", "On"), ("off", "off", "Off"), ("unavailable", "unknown", "Unavailable")):
             self.post({"switch.test_relay": {"state": raw, "attributes": {}}})
-            self.assertEqual(server.power_state("p1"), want)
+            self.assertEqual(power.power_state(self.app, "p1"), want)
             self.assertEqual(self.view(acc_id)["text"], text)
         self.post({"switch.test_relay": {"state": "on", "attributes": {}}})
-        self.assertEqual(server.power_state("p1"), "on")
+        self.assertEqual(power.power_state(self.app, "p1"), "on")
         self.now += 100  # the integration stopped polling
-        self.assertEqual(server.power_state("p1"), "unknown")
+        self.assertEqual(power.power_state(self.app, "p1"), "unknown")
 
     def test_power_in_printer_info(self):
         self.add("p1", "power", "switch.test_relay")
         self.post({"switch.test_relay": {"state": "off", "attributes": {}}})
-        with mock.patch.object(server, "read_status", lambda alias: {}):
-            info = json.loads(server.tool_printer_info({"printer": "p1"})[0]["text"])
+        info = json.loads(server.tool_printer_info({"printer": "p1"})[0]["text"])
         self.assertEqual(info["power"], "off")
 
     def test_power_command_on_off_queued(self):
@@ -180,7 +173,7 @@ class Protocol(Fixture):
         self.add()
         server.tool_set_ha_share({"printer": "p1", "on": False})
         self.assertIn("climate.test_chamber", server.ha_snapshot(-1)["accessories"]["watch"])
-        acc_id = server.accessories_load()[0]["id"]
+        acc_id = accessories.accessories_load(self.app)[0]["id"]
         call("accessory_command", id=acc_id, action="off")
         self.assertEqual(server.ha_snapshot(-1)["accessories"]["commands"][0]["action"], "off")
 
@@ -195,7 +188,7 @@ class Protocol(Fixture):
         acc_id = self.add()["id"]
         self.connected()
         call("accessory_command", id=acc_id, action="off")
-        server.accessories_down()  # delivered, no result comes back
+        accessories.accessories_down(self.app)  # delivered, no result comes back
         self.now += 29
         self.assertIsNone(self.view(acc_id)["error"])
         self.now += 2
@@ -206,12 +199,12 @@ class Protocol(Fixture):
         call("accessory_command", id=acc_id, action="off")
         self.now += 31
         self.assertIn("didn't pick up", self.view(acc_id)["error"])
-        self.assertNotIn("commands", server.accessories_down() or {})
+        self.assertNotIn("commands", accessories.accessories_down(self.app) or {})
 
     def test_result_error_shown(self):
         acc_id = self.add()["id"]
         call("accessory_command", id=acc_id, action="off")
-        cmd = server.accessories_down()["commands"][0]
+        cmd = accessories.accessories_down(self.app)["commands"][0]
         self.post(results=[{"id": cmd["id"], "error": "boom"}])
         self.assertEqual(self.view(acc_id)["error"], "Home Assistant refused: boom")
         call("accessory_command", id=acc_id, action="heat", value=45)
@@ -314,10 +307,10 @@ class Protocol(Fixture):
         self.now += 16
         self.assertEqual(self.view(acc_id)["reason"], "Home Assistant isn't connected: pair it in Settings")
         self.connected()
-        with mock.patch.object(server, "ha_mode", lambda: "mqtt"):
-            self.assertIn("set Home Assistant to Integration in Settings", self.view(acc_id)["reason"])
-            with self.assertRaisesRegex(server.ToolError, "set Home Assistant to Integration"):
-                call("accessory_command", id=acc_id, action="off")
+        set_ha_mode(self.app, "mqtt")
+        self.assertIn("set Home Assistant to Integration in Settings", self.view(acc_id)["reason"])
+        with self.assertRaisesRegex(server.ToolError, "set Home Assistant to Integration"):
+            call("accessory_command", id=acc_id, action="off")
 
 
 class Http(Fixture):
@@ -351,9 +344,9 @@ class Http(Fixture):
         self.assertEqual(self.view(acc_id)["current"], 38.5)
         self.assertEqual(self.send({"states": 5})[0], 400)
         self.assertIn("states", self.send({"states": 5})[1]["error"])
-        with mock.patch.object(server, "ha_mode", lambda: "mqtt"):
-            code, data = self.send({"states": {}})
-            self.assertEqual((code, data["error"]), (503, "Home Assistant is set to MQTT in Pygmy settings"))
+        set_ha_mode(self.app, "mqtt")
+        code, data = self.send({"states": {}})
+        self.assertEqual((code, data["error"]), (503, "Home Assistant is set to MQTT in Pygmy settings"))
 
 
 class Mirror(Fixture):
@@ -361,7 +354,7 @@ class Mirror(Fixture):
 
     def setUp(self):
         super().setUp()
-        self.bridge.accessories = lambda alias: [a for a in server.accessories_load() if a["printer"] == alias]
+        self.bridge.accessories = lambda alias: [a for a in accessories.accessories_load(self.app) if a["printer"] == alias]
 
     def topic(self, acc_id, alias="p1"):
         return f"homeassistant/sensor/pygmy_{alias}/acc_{acc_id}/config"

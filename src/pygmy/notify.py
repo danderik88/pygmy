@@ -1,5 +1,5 @@
 """Pygmy's own notifications: which alerts to send, and to which channels (Web Push, Telegram).
-Home Assistant keeps its own path in ha_mqtt (the Alert event)."""
+Home Assistant keeps its own path in ha/mqtt.py (the Alert event)."""
 import base64
 import json
 import os
@@ -11,9 +11,9 @@ import time
 import urllib.request
 
 try:
-    from .ha_mqtt import TEXT, events, flat_state
+    from .ha.mqtt import TEXT, events, flat_state
 except ImportError:  # server.py runs with src/pygmy on sys.path
-    from ha_mqtt import TEXT, events, flat_state
+    from ha.mqtt import TEXT, events, flat_state
 
 try:
     from py_vapid import Vapid02

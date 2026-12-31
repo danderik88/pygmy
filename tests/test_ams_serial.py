@@ -10,7 +10,8 @@ from unittest import mock
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
-from pygmy import ha_mqtt, printer_link  # noqa: E402
+from pygmy import printer_link  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 STATUS = {"connected": True, "state": "RUNNING", "progress": 42, "remaining_time": 17, "layer_num": 3,
           "total_layers": 90, "subtask_name": "x", "speed_level": 2, "hms_count": 0, "chamber_light": True,

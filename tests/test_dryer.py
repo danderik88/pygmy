@@ -3,11 +3,11 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_accessories as base  # noqa: E402
 from pygmy import server  # noqa: E402
+from tools import accessories  # noqa: E402
 
 call = base.call
 
@@ -40,10 +40,15 @@ class Dryer(base.Fixture):
     def setUp(self):
         super().setUp()
         self.raw = ams_raw("PLA", "PETG", None, "ASA")
-        for patch in (mock.patch.object(server, "read_status", lambda alias: self.raw),
-                      mock.patch.object(server, "status_of", lambda args: self.raw)):
-            patch.start()
-            self.addCleanup(patch.stop)
+
+    @property
+    def raw(self):
+        """What p1 reports."""
+        return self.app.links["p1"].state
+
+    @raw.setter
+    def raw(self, state):
+        self.app.links["p1"].state = state
 
     def dryer(self, state=FOUR, ams="A", entity="climate.test_dryer_bay_1", **extra):
         self.post({entity: state}, entities=listing(entity))
@@ -62,7 +67,7 @@ class Add(Dryer):
     def test_add_dryer_and_link(self):
         item = self.dryer()
         self.assertEqual(item["ams"], "A")
-        self.assertEqual(server.accessories_load()[0]["device_id"], "dev-dryer")
+        self.assertEqual(accessories.accessories_load(self.app)[0]["device_id"], "dev-dryer")
         view = self.view(item["id"])
         self.assertEqual((view["ams"], view["per_bay"], len(view["bays"])), ("A", True, 4))
         call("accessory_link", id=item["id"], ams=None)
@@ -74,12 +79,12 @@ class Add(Dryer):
         with self.assertRaisesRegex(server.ToolError, "^climate.test_dryer_bay_1 is not in Home Assistant's filament dryer list: "
                                                       "pick the dryer from the list$"):
             self.add("p1", "dryer", "climate.test_dryer_bay_1")
-        self.assertEqual(server.accessories_load(), [])
+        self.assertEqual(accessories.accessories_load(self.app), [])
 
     def test_old_list_without_device_id_is_tolerated(self):
         self.post({"climate.test_dryer_bay_1": ONE}, entities={"dryer": [{"entity_id": "climate.test_dryer_bay_1", "name": "Old"}]})
         self.assertIsNone(self.add("p1", "dryer", "climate.test_dryer_bay_1")["ams"])
-        self.assertIsNone(server.accessories_load()[0]["device_id"])
+        self.assertIsNone(accessories.accessories_load(self.app)[0]["device_id"])
 
     def test_dryer_not_room(self):
         with self.assertRaisesRegex(server.ToolError, "A filament dryer belongs to one printer, not the room: add it from that printer's Options"):
@@ -97,7 +102,7 @@ class Add(Dryer):
         self.dryer()
         self.post(entities={"controller": [{"entity_id": "switch.test_auto", "device_id": "dev1", "name": "Chamber"}]})
         self.add("p2", "heater", "switch.test_auto")
-        down = server.accessories_down()
+        down = accessories.accessories_down(self.app)
         self.assertEqual(down["dryers"], [{"entity_id": "climate.test_dryer_bay_1", "device_id": "dev-dryer"}])
         self.assertNotIn("watch", down)
         self.assertEqual(down["controllers"], [{"entity_id": "switch.test_auto", "device_id": "dev1"}])
@@ -150,13 +155,13 @@ class Views(Dryer):
         self.assertEqual(server.dryer_suggest(["PLA"], 60, None)["temp"], 60)
 
     def test_bay_text(self):
-        bays = server.dryer_bays(FOUR)
+        bays = accessories.dryer_bays(self.app, FOUR)
         self.assertEqual(bays[0]["text"], "Drying at 55 °C · 3 h 20 left · 18 %")
         self.assertEqual(bays[1]["text"], "Off")
         self.assertEqual(server.dryer_text(bays), "1 of 4 bays drying")
         two = dryer_state(bay(1, "heat"), bay(2, "heat"), bay(3), bay(4))
-        self.assertEqual(server.dryer_text(server.dryer_bays(two)), "2 of 4 bays drying")
-        self.assertEqual(server.dryer_text(server.dryer_bays(dryer_state(bay(1), bay(2)))), "Off")
+        self.assertEqual(server.dryer_text(accessories.dryer_bays(self.app, two)), "2 of 4 bays drying")
+        self.assertEqual(server.dryer_text(accessories.dryer_bays(self.app, dryer_state(bay(1), bay(2)))), "Off")
         item = self.dryer(two)
         self.assertEqual(self.view(item["id"])["text"], "2 of 4 bays drying")
 

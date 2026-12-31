@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "pygmy")
 import moonraker_link as ml  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from pygmy import server  # noqa: E402
-from pygmy import ha_mqtt  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 STATUS = {
     "print_stats": {"state": "printing", "filename": "cube.gcode", "print_duration": 600.0,

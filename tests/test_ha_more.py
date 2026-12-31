@@ -5,9 +5,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import ha_mqtt, onboard, printer_link, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy import onboard, printer_link  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 
 def find(pairs, alias, obj):
@@ -146,10 +147,9 @@ class PlateDetectionSwitch(unittest.TestCase):
         self.assertIsNone(ha_mqtt.parse_command("pygmy/a1/cmd/plate_detection", b"PRESS", ("a1",)))
 
     def test_ha_action_sends_xcam_control_set_payload(self):
-        server.CFG.update(printers={"a1": 1})
         link = mock.Mock()
         link.publish.return_value = True
-        with mock.patch.object(server, "link_of", return_value=link):
+        with installed(make_app(cfg={"printers": {"a1": 1}}, links={"a1": link})):
             server.ha_action("a1", "plate_detection", True, "k1")
         payload = link.publish.call_args[0][0]
         xcam = payload["xcam"]

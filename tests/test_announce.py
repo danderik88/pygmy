@@ -4,9 +4,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import announce, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy import announce  # noqa: E402
+
+SERVING = {"printers": {}, "tokens": {}, "port": 8765, "local_url": "http://192.0.2.5:8765"}
 
 
 class Announce(unittest.TestCase):
@@ -52,8 +54,7 @@ class Announce(unittest.TestCase):
     def test_mode_drives_announcer(self):
         fake = mock.Mock()
         fake.start.return_value = None
-        with mock.patch.object(server, "ANNOUNCER", fake), mock.patch.object(server, "HA", None), mock.patch.object(server, "DB", None), \
-                mock.patch.object(server, "DB_PATH", "x.db"), mock.patch.dict(server.CFG, {"port": 8765, "local_url": "http://192.0.2.5:8765"}):
+        with installed(make_app(db=None, db_path="x.db", announcer=fake, cfg=SERVING)):
             server.on_ha_mode("integration")
             fake.start.assert_called_once_with("192.0.2.5", 8765, server.instance_id())
             server.on_ha_mode("mqtt")
@@ -63,9 +64,7 @@ class Announce(unittest.TestCase):
     def test_announcer_failure_does_not_break_mode(self):
         fake = mock.Mock()
         fake.start.return_value = "could not announce on the network: boom"
-        with mock.patch.object(server, "ANNOUNCER", fake), mock.patch.object(server, "HA", None), mock.patch.object(server, "DB", None), \
-                mock.patch.object(server, "DB_PATH", "x.db"), mock.patch.dict(server.CFG, {"port": 8765, "local_url": "http://192.0.2.5:8765"}), \
-                mock.patch("sys.stderr"):
+        with installed(make_app(db=None, db_path="x.db", announcer=fake, cfg=SERVING)), mock.patch("sys.stderr"):
             self.assertIsNone(server.on_ha_mode("integration"))
 
     def test_announcer_stop_error_keeps_mqtt_result(self):
@@ -73,10 +72,10 @@ class Announce(unittest.TestCase):
         fake.stop.side_effect = OSError("unregister boom")
         bridge = mock.Mock()
         bridge.connect_mqtt.return_value = None
-        cfg = {"ha_mqtt_host": "192.0.2.9", "ha_mqtt_port": "1883", "ha_mqtt_user": "", "ha_mqtt_password": ""}
-        with mock.patch.object(server, "ANNOUNCER", fake), mock.patch.object(server, "HA", bridge), \
-                mock.patch.object(server, "_ha_rows", return_value=cfg), mock.patch("sys.stderr"):
+        env = {"PYGMY_HA_MQTT_HOST": "192.0.2.9"}
+        with mock.patch.dict("os.environ", env, clear=True), installed(make_app(announcer=fake, ha=bridge)), mock.patch("sys.stderr"):
             self.assertIsNone(server.on_ha_mode("mqtt"))
+        fake.stop.assert_called_once()
         bridge.connect_mqtt.assert_called_once()
 
 

@@ -7,7 +7,8 @@ from unittest import mock
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
-from pygmy import ha_mqtt, server  # noqa: E402
+from pygmy import server  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 from printer_link import PrinterLink, to_snapshot  # noqa: E402
 
 

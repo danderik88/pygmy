@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-from pygmy import ha_mqtt  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 ITALIAN = ("Stato", "Piatto", "Ugello", "Ventola", "Luce", "Velocità", "Pausa", "Riprendi", "Ultima", "silenziosa")
 

@@ -10,9 +10,9 @@ import time
 import traceback
 import uuid
 
-try:  # imported as pygmy.ha_mqtt (tests) or flat next to the other modules (server)
-    from . import onboard
-except ImportError:  # no known parent package
+try:  # imported as pygmy.ha.mqtt (tests), or as ha.mqtt with src/pygmy on sys.path (server)
+    from .. import onboard
+except ImportError:  # `ha` is the top package there
     import onboard
 
 AVAILABILITY = "pygmy/availability"

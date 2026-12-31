@@ -3,7 +3,9 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "pygmy"))
+sys.path.insert(0, os.path.dirname(__file__))
 import spaghetti  # noqa: E402
+from testkit import installed, make_app, server  # noqa: E402
 
 BAD = [["failure", 0.9, [0, 0, 1, 1]], ["failure", 0.8, [0, 0, 1, 1]]]
 
@@ -111,11 +113,11 @@ class DismissTest(unittest.TestCase):
 
 class SwitchTest(unittest.TestCase):
     def test_pygmy_spaghetti_switch_is_saved_per_printer(self):
-        import server
-        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti", "enabled": False})
-        self.assertFalse(server.spaghetti_watch_on("a1"))
-        server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti", "enabled": True})
-        self.assertTrue(server.spaghetti_watch_on("a1"))
+        with installed(make_app(cfg={"printers": {"a1": {}}, "tokens": {}, "control": True})) as app:
+            self.addCleanup(app.db.close)
+            for on in (False, True):
+                server.tool_set_print_option({"printer": "a1", "option": "pygmy_spaghetti", "enabled": on})
+                self.assertIs(server.spaghetti_watch_on("a1"), on)
 
 
 class BaselineCapTest(unittest.TestCase):

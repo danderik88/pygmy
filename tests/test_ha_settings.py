@@ -1,13 +1,15 @@
 import os
-import sqlite3
 import sys
 import unittest
 from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import ha_mqtt, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from core.settings import ha_rows  # noqa: E402
+from ha import bridge  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 APP = (ROOT / "src" / "pygmy" / "app.html").read_text()
 
@@ -38,18 +40,15 @@ ENV = {"PYGMY_HA_MQTT_HOST": "192.0.2.10", "PYGMY_HA_MQTT_PORT": "1884", "PYGMY_
 
 class MqttSwitch(unittest.TestCase):
     def setUp(self):
-        self.db = server.LockedDB(sqlite3.connect(":memory:", check_same_thread=False))
-        self.db.executescript(server.SCHEMA)
-        self.patches = [mock.patch.object(server, "DB", self.db), mock.patch.object(server, "HA", None),
-                        mock.patch.dict(os.environ, ENV)]
-        for p in self.patches:
-            p.start()
-            self.addCleanup(p.stop)
+        self.app = make_app()
+        self.db = self.app.db
+        self.enterContext(installed(self.app))
+        self.enterContext(mock.patch.dict(os.environ, ENV))
 
     def bridge(self):
         b = ha_mqtt.HaBridge(None, 1883, None, None, ["a1"], lambda a: {}, None)
         b.put("pygmy/a1/state", "{}")
-        server.HA = b
+        self.app.ha = b
         return b
 
     def test_seed_from_env(self):
@@ -63,8 +62,8 @@ class MqttSwitch(unittest.TestCase):
         got = server.ha_mqtt_set({"mode": "integration", "host": "h", "port": 1883, "user": "u2", "password": ""})
         self.assertNotIn("password", got)
         self.assertIs(got["password_set"], True)
-        self.assertEqual(server._ha_rows()["ha_mqtt_password"], "pw")
-        self.assertEqual(server._ha_rows()["ha_mqtt_user"], "u2")
+        self.assertEqual(ha_rows(self.db)["ha_mqtt_password"], "pw")
+        self.assertEqual(ha_rows(self.db)["ha_mqtt_user"], "u2")
 
     def test_off_stops_transport(self):
         b = self.bridge()
@@ -91,12 +90,12 @@ class MqttSwitch(unittest.TestCase):
 
     def test_start_logs_why_mqtt_stays_off(self):
         os.environ["PYGMY_HA_MQTT_PASSWORD"] = ""
-        with mock.patch("sys.stderr") as err, mock.patch.dict(server.CFG, {"printers": {}}), \
+        with mock.patch("sys.stderr") as err, \
                 mock.patch.object(server.onboard, "load_store", return_value={}), \
                 mock.patch.object(server, "store_path", return_value=Path("x")), \
-                mock.patch.object(server.ha_mqtt.HaBridge, "start"):
+                mock.patch.object(bridge.mqtt.HaBridge, "start"):
             server.start_ha()
-        self.assertIsNone(server.HA.client)
+        self.assertIsNone(self.app.ha.client)
         self.assertIn("user and password, or neither", "".join(c.args[0] for c in err.write.call_args_list))
 
     def test_connect_mqtt_reports_refusal_and_keeps_store(self):
@@ -116,7 +115,7 @@ class MqttSwitch(unittest.TestCase):
         self.assertIsNone(b.client)
         old.disconnect.assert_called()
         self.assertIn("user and password, or neither", got["error"])
-        self.assertEqual(server._ha_rows()["ha_mqtt_host"], "other")
+        self.assertEqual(ha_rows(self.db)["ha_mqtt_host"], "other")
 
     def test_no_bridge_gives_a_reason(self):
         got = server.ha_mqtt_set({"mode": "mqtt", "host": "h", "port": 1883, "user": "u", "password": "p"})
@@ -127,7 +126,7 @@ class MqttSwitch(unittest.TestCase):
         with mock.patch.object(b, "connect_mqtt", side_effect=OSError("boom")):
             got = server.ha_mqtt_set({"mode": "mqtt", "host": "h2", "port": 1883, "user": "u", "password": "p"})
         self.assertIn("boom", got["error"])
-        self.assertEqual(server._ha_rows()["ha_mqtt_host"], "h2")
+        self.assertEqual(ha_rows(self.db)["ha_mqtt_host"], "h2")
 
     def test_connect_mqtt_success_clears_stale_reason(self):
         b = self.bridge()
@@ -210,7 +209,7 @@ class MqttSwitch(unittest.TestCase):
         got = server.ha_mqtt_set({"mode": "both", "host": "x"})
         self.assertEqual(got["error"], "mode must be off, integration or mqtt")
         self.assertEqual(got["mode"], "mqtt")
-        self.assertNotEqual(server._ha_rows()["ha_mqtt_host"], "x")
+        self.assertNotEqual(ha_rows(self.db)["ha_mqtt_host"], "x")
 
     def test_instance_id_stable(self):
         first = server.instance_id()

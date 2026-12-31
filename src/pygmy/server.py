@@ -40,13 +40,21 @@ import spaghetti  # noqa: E402
 import devices  # noqa: E402
 import ftps  # noqa: E402
 import go2rtc  # noqa: E402
-import ha_mqtt  # noqa: E402
 import notify  # noqa: E402
 import onboard  # noqa: E402
 import preview  # noqa: E402
 import slicer  # noqa: E402
 import fetch  # noqa: E402
 import library  # noqa: E402
+from core import lookup, settings  # noqa: E402
+from core.context import App  # noqa: E402
+from core.registry import Registry, bind  # noqa: E402
+from core.schema import (  # noqa: E402,F401  (re-exported: tests use server.<name>)
+    CONFIRM_RULE, FILE_ID, HOME_AXES, HOME_AXES_KLIPPER, KEY, LIGHT_SWITCH, MOVE_AXES, SKIP_SCHEMA, SLOT, SLOTS,
+    TEMP, TOKEN, as_text, optional_axes, optional_props, schema,
+)
+from core.settings import HA_MODES  # noqa: E402,F401  (re-exported: tests use server.<name>)
+from core.tool_order import APP_TOOL_ORDER, TOOL_ORDER  # noqa: E402
 from errors import ToolError  # noqa: E402,F401  (re-exported: tests and tools use server.ToolError)
 from threemf import (  # noqa: E402,F401  (re-exported: tests use server.<name>)
     MAX_METADATA, TYPICAL_DENSITY, metadata, weight_from_length,
@@ -65,9 +73,20 @@ from accessory_views import (  # noqa: E402,F401  (re-exported: tests use server
     dryer_suggest, _left_text, dryer_text, ams_slots_of, dryer_per_bay,
     dryer_bay_source, dryer_fill, _is_number,
 )
-from ha_text import HA_ENGLISH, ITALIAN_WORDS, ha_english  # noqa: E402,F401  (re-exported: tests use server.<name>)
+from tools import accessories, power  # noqa: E402
+from tools.accessories import (  # noqa: E402,F401  (re-exported: tests use server.<name>)
+    ACC_COMMAND_S, ACC_LIST_S, ACC_NEED_INTEGRATION, ACC_NOT_CONNECTED, ACC_SEEN_S, DRYER_PARTS, DRYER_WAITING,
+    AccessoryLink,
+)
+from tools.power import AUTO_OFF_MODES, HOT_C, auto_off_due  # noqa: E402,F401  (re-exported: tests use server.<name>)
+from ha import bridge as ha_bridge  # noqa: E402
+from ha.bridge import HA_MQTT_KEYS  # noqa: E402,F401  (re-exported: tests use server.<name>)
+from ha.text import HA_ENGLISH, ITALIAN_WORDS, ha_english  # noqa: E402,F401  (re-exported: tests use server.<name>)
 
-CFG = {}
+# The single owner of the shared state. The globals below are the same objects under their old names;
+# whoever rebinds DB, DB_PATH, HA, NOTIFIER or SPAGHETTI_RUNNING sets the APP field too.
+APP = App(server=sys.modules[__name__], announcer=announce.Announcer())
+CFG = APP.cfg
 
 
 def env_public_url(env=None):
@@ -76,22 +95,25 @@ def env_public_url(env=None):
     return (env.get("PYGMY_PUBLIC_URL") or "").strip().rstrip("/")
 
 
-LINKS = {}
-DB = None
-DB_PATH = None  # state.db, for threads that open their own connection
-NOTIFIER = None
+LINKS = APP.links
+DB = APP.db
+DB_PATH = APP.db_path  # state.db, for threads that open their own connection
+NOTIFIER = APP.notifier
+ANNOUNCER = APP.announcer
 # ponytail: one lock for all printers, so a slow command delays the others by up to the timeout. Per-printer locks if that hurts.
 COMMAND_LOCK = threading.Lock()
 # Wakes the print-now worker when a server-engine request appears or its queue state changes.
 SLICE_WAKE = threading.Event()
 # Photo id -> (expiry, jpeg). In memory on purpose: a photo must not outlive its confirm token.
-PHOTOS = {}
+PHOTOS = APP.photos
 # (printer, job) -> {"png": base64|None, "name": job}: the app polls this on the Status tab, one fetch per job.
-PREVIEWS = {}
+PREVIEWS = APP.previews
 # (printer, job) -> (objects, png, note) of the Bambu job: read once from the file, dropped when the printer's job changes.
-OBJECTS_CACHE = {}
+OBJECTS_CACHE = APP.objects_cache
+POWER_WATCH = APP.power_watch
+ACC = APP.acc = AccessoryLink(APP)
 # (printer, job) -> ids Pygmy sent to skip; merged with what the printer reports (s_obj).
-SKIPPED = {}
+SKIPPED = APP.skipped
 MAX_BODY = 1 << 20
 MAX_UPLOAD = 100 << 20
 DEFAULT_PROTOCOL = "2025-06-18"
@@ -128,6 +150,58 @@ ACTIONS = {
     "temperature": {"from": None, "to": None},
     "start": {"from": ("IDLE", "FINISH", "FAILED"), "to": ("PREPARE", "RUNNING")},
 }
+# Tools register themselves: @tool(name, description, schema, control=..., app_only=...) on the function.
+REGISTRY = Registry()
+tool = REGISTRY.tool
+
+
+def _current_app():
+    return APP
+
+
+# The areas split out into tools/ and ha/: their tools join the registry, their functions keep their old names here, bound to APP.
+REGISTRY.include(accessories.registry, _current_app)
+REGISTRY.include(power.registry, _current_app)
+REGISTRY.include(ha_bridge.registry, _current_app)
+accessories_load = bind(accessories.accessories_load, _current_app)
+accessories_save = bind(accessories.accessories_save, _current_app)
+accessories_down = bind(accessories.accessories_down, _current_app)
+dryer_bays = bind(accessories.dryer_bays, _current_app)
+raw_status_of = bind(accessories.raw_status_of, _current_app)
+accessory_link_reason = bind(accessories.accessory_link_reason, _current_app)
+accessory_reason = bind(accessories.accessory_reason, _current_app)
+accessory_view = bind(accessories.accessory_view, _current_app)
+dryer_devices = bind(accessories.dryer_devices, _current_app)
+ams_link_check = bind(accessories.ams_link_check, _current_app)
+tool_accessory_link = bind(accessories.tool_accessory_link, _current_app)
+tool_accessory_entities = bind(accessories.tool_accessory_entities, _current_app)
+tool_accessory_add = bind(accessories.tool_accessory_add, _current_app)
+tool_accessory_rename = bind(accessories.tool_accessory_rename, _current_app)
+tool_accessory_remove = bind(accessories.tool_accessory_remove, _current_app)
+dryer_command_value = bind(accessories.dryer_command_value, _current_app)
+tool_accessory_command = bind(accessories.tool_accessory_command, _current_app)
+accessories_status = bind(accessories.accessories_status, _current_app)
+accessories_forget = bind(accessories.accessories_forget, _current_app)
+power_state = bind(power.power_state, _current_app)
+auto_off_get = bind(power.auto_off_get, _current_app)
+tool_set_auto_off = bind(power.tool_set_auto_off, _current_app)
+power_tick = bind(power.power_tick, _current_app)
+watch_power = bind(power.watch_power, _current_app)
+ha_shared = bind(ha_bridge.ha_shared, _current_app)
+tool_set_ha_share = bind(ha_bridge.tool_set_ha_share, _current_app)
+ha_status = bind(ha_bridge.ha_status, _current_app)
+ha_mode = bind(ha_bridge.ha_mode, _current_app)
+ha_refusal = bind(ha_bridge.ha_refusal, _current_app)
+instance_id = bind(ha_bridge.instance_id, _current_app)
+ha_mqtt_get = bind(ha_bridge.ha_mqtt_get, _current_app)
+on_ha_mode = bind(ha_bridge.on_ha_mode, _current_app)
+ha_mqtt_set = bind(ha_bridge.ha_mqtt_set, _current_app)
+ha_snapshot = bind(ha_bridge.ha_snapshot, _current_app)
+ha_events = bind(ha_bridge.ha_events, _current_app)
+ha_photo = bind(ha_bridge.ha_photo, _current_app)
+ha_action = bind(ha_bridge.ha_action, _current_app)
+
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS commands (key TEXT PRIMARY KEY, printer TEXT, action TEXT, params TEXT, outcome TEXT, detail TEXT);
 CREATE TABLE IF NOT EXISTS locks (printer TEXT PRIMARY KEY, key TEXT);
@@ -144,20 +218,11 @@ CREATE TABLE IF NOT EXISTS error_codes (printer TEXT, code TEXT, description TEX
 
 
 def printer_id(args):
-    alias = args.get("printer")
-    if alias not in CFG["printers"]:
-        raise ToolError("Unknown printer. Valid names: " + ", ".join(sorted(CFG["printers"])))
-    return CFG["printers"][alias]
-
-
-def as_text(data):
-    return [{"type": "text", "text": json.dumps(data, ensure_ascii=False)}]
+    return lookup.printer_id(CFG["printers"], args)
 
 
 def link_of(alias):
-    if alias not in LINKS:
-        raise ToolError(f"Collegamento diretto con {alias} non disponibile")
-    return LINKS[alias]
+    return lookup.link_of(LINKS, alias)
 
 
 def alias_of(pid):
@@ -173,7 +238,7 @@ def status_of(args):
     return read_status(args["printer"])
 
 
-LAST_STATE = {}
+LAST_STATE = APP.last_state
 ENDED, STARTED = ("FINISH", "FAILED"), ("PREPARE", "RUNNING")
 
 
@@ -268,7 +333,7 @@ def print_history(printer, limit):
     return [dict(zip(("name", "started", "result", "file_id"), r)) for r in rows]
 
 
-PRINTER_FILES = {}  # alias -> {"files", "error", "at", "gen", "running", "run", "started"}: the printer-side listing, read in the background
+PRINTER_FILES = APP.printer_files  # alias -> {"files", "error", "at", "gen", "running", "run", "started"}: the printer-side listing, read in the background
 PF_LOCK = threading.Lock()
 FTPS_LOCKS = {}  # alias -> Lock: one FTPS session at a time per printer (the listing read and a reprint download)
 FTPS_LOCKS_GUARD = threading.Lock()
@@ -367,6 +432,9 @@ def _printer_files_state(alias):
     return state
 
 
+@tool("printer_files",
+      "The printer's recent files, newest first, with the result of the last print of each and whether the file is still on the printer. limit defaults to 5, 0 lists all. note explains a listing that is still being read or could not be read.",
+      optional_props((), limit={"type": "integer", "description": "How many files, default 5; 0 = all"}))
 def tool_printer_files(args):
     """A printer's recent files, newest first: its own listing merged with what Pygmy printed there."""
     printer_id(args)
@@ -473,6 +541,10 @@ def _thumb_from_printer(link, path, pin):
     return _thumb_of_3mf(data), f"full ({walk.error or 'no G-code in the file'})", len(data)
 
 
+@tool("printer_file_thumb",
+      "Plate picture of a file in the Files popup.",
+      {"type": "object", "properties": {"printer": {"type": "string"}, "path": {"type": "string"}, "file_id": {"type": "integer"}}, "required": ["printer"]},
+      app_only=True)
 def tool_printer_file_thumb(args):
     """Plate picture of one file in the Files popup: from the printer, else from Pygmy's copy. Never raises for a missing picture."""
     printer_id(args)
@@ -549,6 +621,10 @@ def set_plate_pending(alias, on):
         DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'plate_pending', ?)", (alias, "1" if on else "0"))
 
 
+@tool("plate_cleared",
+      "Segna il piatto come liberato dopo una stampa finita: solo quando the user lo dice o lo vede dalla foto.",
+      schema(),
+      control=True)
 def tool_plate_cleared(args):
     printer_id(args)
     set_plate_pending(args["printer"], False)
@@ -567,143 +643,13 @@ def watch_plates():
         time.sleep(5)
 
 
-AUTO_OFF_MODES = ("off", "end", "5", "15", "30", "60")  # "end" = cut as soon as a finished print sits idle
-HOT_C = 50
-POWER_WATCH = {}  # alias -> {"idle_since", "seen_print", "cut_at", "why"}: the timer lives in the server, not the app
-
-
-def auto_off_get(alias):
-    """This printer's auto power off mode; off unless the user chose one in its Options."""
-    try:
-        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key='auto_off'", (alias,)).fetchone()
-    except (AttributeError, sqlite3.Error):
-        return "off"
-    return row[0] if row and row[0] in AUTO_OFF_MODES else "off"
-
-
-def tool_set_auto_off(args):
-    """Choose when this printer's power relay is cut by itself (printers with a power accessory only)."""
-    printer_id(args)
-    alias, value = args["printer"], args.get("value")
-    if not any(a["kind"] == "power" and a["printer"] == alias for a in accessories_load()):
-        raise ToolError(f"{alias} has no power accessory: add one in Options first")
-    if value not in AUTO_OFF_MODES:
-        raise ToolError("value must be one of: " + ", ".join(AUTO_OFF_MODES))
-    with DB:
-        DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'auto_off', ?)", (alias, value))
-    POWER_WATCH.pop(alias, None)
-    return as_text({"printer": alias, "auto_off": value})
-
-
-def auto_off_due(mode, idle_since, now, hot, drying, error, power):
-    """(cut, reason): should the relay be cut now. Pure, so the timer rules are tested without a clock."""
-    if mode not in AUTO_OFF_MODES or mode == "off":
-        return False, "auto power off is off"
-    if power != "on":
-        return False, "the printer's power is not on"
-    if idle_since is None:
-        return False, "the printer is not idle"
-    if error:
-        return False, "the printer has an error waiting"
-    if drying:
-        return False, "an AMS is drying"
-    if hot:
-        return False, "the nozzle or bed is still hot"
-    wait = 0 if mode == "end" else int(mode) * 60
-    if now - idle_since < wait:
-        return False, f"idle for less than {wait // 60} min"
-    return True, "idle long enough" if wait else "the print is finished"
-
-
-def _power_log(watch, why):
-    if watch.get("why") != why:  # once per change: a tick every 15 s must not flood the log
-        watch["why"] = why
-        print(f"auto power off: {why}", file=sys.stderr, flush=True)
-
-
-def power_tick(now):
-    """One round of auto power off for every printer that has a mode set."""
-    for alias in list(CFG["printers"]):
-        mode = auto_off_get(alias)
-        acc = next((a for a in accessories_load() if a["kind"] == "power" and a["printer"] == alias), None)
-        if mode == "off" or acc is None:
-            POWER_WATCH.pop(alias, None)
-            continue
-        watch = POWER_WATCH.setdefault(alias, {"idle_since": None, "seen_print": False, "cut_at": None, "why": None})
-        down = accessory_link_reason()
-        if down:
-            watch["idle_since"] = None
-            _power_log(watch, f"{alias}: skipped, {down}")
-            continue
-        try:
-            raw = status_of({"printer": alias})
-        except Exception as err:  # a printer that does not answer: nothing to judge
-            watch["idle_since"] = None
-            _power_log(watch, f"{alias}: skipped, no status ({err})")
-            continue
-        power = power_state(alias)
-        state = str(raw.get("state") or "").upper()
-        if state in ("RUNNING", "PAUSE", "PREPARE"):
-            watch["seen_print"], watch["saw_off"] = True, False
-        elif state in ("FINISH", "FAILED") and not watch.get("saw_off"):
-            # A finished state counts too: a restart must not forget the print. Not right after the relay came
-            # back on (saw_off): the printer may still report the last print's FINISH.
-            watch["seen_print"] = True
-        busy = state in ("RUNNING", "PAUSE", "PREPARE") or raw.get("connected") is not True or power != "on" \
-            or DB.execute("SELECT 1 FROM locks WHERE printer=?", (alias,)).fetchone() is not None
-        if busy:
-            watch["idle_since"] = None
-            if power != "on":
-                watch["cut_at"] = None
-                watch["seen_print"] = False  # the relay really went off: the next print starts afresh
-                watch["saw_off"] = watch.get("saw_off") or power == "off"
-        elif watch["idle_since"] is None:
-            watch["idle_since"] = now
-        temps = raw.get("temperatures") or {}
-        hot = any(type(temps.get(k)) in (int, float) and temps[k] > HOT_C for k in ("nozzle", "bed"))
-        drying = any(isinstance(u, dict) and u.get("drying") for u in raw.get("ams") or [])
-        error = bool(raw.get("hms_errors") or raw.get("idle_error"))
-        idle_since = watch["idle_since"] if (mode != "end" or watch["seen_print"]) else None
-        if state == "FAILED":
-            # The error text may still need reading, so a failed print is never cut. A print the user cancelled
-            # blocks too, until the next print: accepted.
-            _power_log(watch, f"{alias}: waiting, print failed, waiting for you")
-            continue
-        cut, why = auto_off_due(mode, idle_since, now, hot, drying, error, power)
-        if not cut:
-            _power_log(watch, f"{alias}: waiting, {why}")
-            continue
-        if watch["cut_at"] is not None and now - watch["cut_at"] < 120:
-            continue  # the off is queued; Home Assistant has not reported it yet
-        try:
-            tool_accessory_command({"id": acc["id"], "action": "off"})
-        except ToolError as err:
-            _power_log(watch, f"{alias}: could not cut power, {err}")
-            continue
-        watch["cut_at"] = now
-        print(f"auto power off: {alias} cut ({why})", file=sys.stderr, flush=True)
-
-
-def watch_power():
-    while True:
-        try:
-            power_tick(time.monotonic())
-        except Exception as err:  # the next round tries again
-            print(f"auto power off: {err}", file=sys.stderr, flush=True)
-        time.sleep(15)
-
-
-SPAGHETTI_RUNNING = False  # the detector thread is up: the app says so when it is not (Docker once lost it silently)
-WATCHES = {}
+SPAGHETTI_RUNNING = APP.spaghetti_running  # the detector thread is up: the app says so when it is not (Docker once lost it silently)
+WATCHES = APP.watches
 
 
 def _switch_on(alias, key):
     """A per-printer Pygmy switch kept in settings; on unless the user switched it off in the app."""
-    try:
-        row = DB.execute("SELECT value FROM settings WHERE printer=? AND key=?", (alias, key)).fetchone()
-    except (AttributeError, sqlite3.Error):  # no database (status read in tests): the switch stays on
-        return True
-    return not row or row[0] != "off"
+    return settings.switch_on(DB, alias, key)
 
 
 def spaghetti_watch_on(alias):
@@ -719,25 +665,6 @@ def spaghetti_pause_on(alias):
 def start_photo_on(alias):
     """Plate photo in the print-start confirmation, per printer; on by default."""
     return _switch_on(alias, "pygmy_start_photo")
-
-
-def _ams_map_load():
-    """serial -> {alias, letter, model} the HA bridge last saw, kept across restarts."""
-    try:
-        row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='ha_ams_map'").fetchone()
-        return json.loads(row[0]) if row else {}
-    except (AttributeError, sqlite3.Error, ValueError):
-        return {}
-
-
-def _ams_map_save(known):
-    with DB:
-        DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', 'ha_ams_map', ?)", (json.dumps(known),))
-
-
-def ha_shared(alias):
-    """Home Assistant may see this printer; on unless the user switched it off in the printer's Options."""
-    return _switch_on(alias, "ha_share")
 
 
 FLOW_CALI_MODES = ("auto", "on", "off")
@@ -853,6 +780,7 @@ def set_light(pid, on, light=None):
         raise ToolError("Comando luce non partito")
 
 
+@tool("set_light", "Accende o spegne la luce della camera.", LIGHT_SWITCH, control=True)
 def tool_set_light(args):
     on = args.get("on")
     if type(on) is not bool:
@@ -981,6 +909,9 @@ def attention(raw, printer=None):
     return found + ([{"handling": "sicurezza", "description": raw["idle_error"]}] if raw.get("idle_error") else [])
 
 
+@tool("status",
+      "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo; notifica = solo informazione (es. scheda SD piena), non blocca la stampante.",
+      schema())
 def tool_status(args):
     return as_text(status_dict(args))
 
@@ -992,14 +923,6 @@ def pygmy_lists(alias):
     ready = [n for fid, n in DB.execute("SELECT file_id, name FROM uploads ORDER BY file_id DESC") if library.exists(fid)]
     pending = DB.execute("SELECT COUNT(*) FROM print_requests WHERE printer=? AND status='pending'", (alias,)).fetchone()[0]
     return {"queue_files": queue, "ready_files": ready, "requests_pending": pending}
-
-
-def ha_status(alias):
-    """The status for Home Assistant: the app/MCP status plus the queue, Ready to print and request lists."""
-    result = status_dict({"printer": alias})
-    if DB is not None:
-        result.update(pygmy_lists(alias))
-    return result
 
 
 def ams_suggestions(units, accessories):
@@ -1165,7 +1088,7 @@ def with_light(pid, action):
                 print("luce non ripristinata", file=sys.stderr, flush=True)
 
 
-FEEDS = {}
+FEEDS = APP.feeds
 FEEDS_LOCK = threading.Lock()
 
 
@@ -1219,6 +1142,7 @@ def image_content(jpeg):
     return {"type": "image", "data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"}
 
 
+@tool("camera_snapshot", "Foto della camera. Da usare solo se l'utente la chiede esplicitamente.", schema())
 def tool_camera_snapshot(args):
     pid = printer_id(args)
     jpeg, lit = with_light(pid, lambda: capture_jpeg(pid))
@@ -1247,9 +1171,9 @@ def plate_rules(pid):
 
 # Set per request: the phone app sends X-Pygmy-App: 1. Its user watches the live camera, so axes prepares skip
 # the plate photo there; agent clients (Claude CLI) do not send the header and keep it.
-APP_CALL = threading.local()
+APP_CALL = APP.app_call
 # Host header of the request being served, so camera_urls can build a URL without extra config.
-REQUEST = threading.local()
+REQUEST = APP.request
 
 
 def request_host():
@@ -1274,11 +1198,15 @@ def plate_shot(pid):
     return jpeg, reply
 
 
+@tool("plate_photo", "Foto del piatto per decidere se e' libero. Segui le regole nella risposta.", schema())
 def tool_plate_photo(args):
     jpeg, reply = plate_shot(printer_id(args))
     return [image_content(jpeg)] + as_text(reply)
 
 
+@tool("hms_diagnose",
+      "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza). Each error lists the tools that can answer it (resume, ignore, stop): use them only with the user's yes; ignore skips a warning the printer asks about.",
+      schema())
 def tool_hms_diagnose(args):
     raw = status_of(args)
     errors = [
@@ -1296,6 +1224,9 @@ def tool_hms_diagnose(args):
     return as_text({"printer": args["printer"], "connected": raw.get("connected"), "errors": errors})
 
 
+@tool("error_log",
+      "Every printer error code Pygmy has seen, newest first (max 50): printer, code, description, first_seen, last_seen, count.",
+      {"type": "object", "properties": {}, "required": []})
 def tool_error_log(_args):
     if DB is None:
         return as_text([])
@@ -1350,7 +1281,7 @@ class LockedDB:
 
 def open_db(path):
     global DB
-    DB = LockedDB(sqlite3.connect(path, check_same_thread=False))
+    DB = APP.db = LockedDB(sqlite3.connect(path, check_same_thread=False))
     DB.executescript(SCHEMA)
     # Databases made by older versions lack these columns; on newer ones ALTER fails and is skipped.
     for sql in ("ALTER TABLE prints ADD COLUMN closed INTEGER DEFAULT 0",
@@ -1805,12 +1736,21 @@ def simple_command(action):
     return run
 
 
+tool("pause", "Mette in pausa la stampa e verifica lo stato.", schema(**KEY), control=True)(simple_command("pause"))
+tool("resume", "Riprende una stampa in pausa e verifica lo stato.", schema(**KEY), control=True)(simple_command("resume"))
+
+
+@tool("ignore",
+      "Ignores the warning the print is paused on (e.g. build plate not detected) and lets the print continue, like Resume.",
+      schema(**KEY),
+      control=True)
 def tool_ignore(args):
     """Bambu only, checked in execute: no profile can enable it on Klipper."""
     printer_id(args)
     return command_reply(execute(args["printer"], "ignore", {}, args.get("idempotency_key")))
 
 
+@tool("prepare_stop", "Prepara lo stop, irreversibile." + CONFIRM_RULE, schema(), control=True)
 def tool_prepare_stop(args):
     printer_id(args)
     alias = args["printer"]
@@ -1825,6 +1765,10 @@ def tool_prepare_stop(args):
         return issue_token(alias, "stop", {}, summary)
 
 
+@tool("confirm_stop",
+      "Esegue lo stop preparato, dopo il si' dell'utente.",
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_stop(args):
     printer_id(args)
     AXES.pop(args["printer"], None)
@@ -1832,6 +1776,10 @@ def tool_confirm_stop(args):
     return command_reply(execute(args["printer"], "stop", None, args.get("idempotency_key"), token=args.get("token")))
 
 
+@tool("set_temperature",
+      "Imposta una temperatura entro la soglia del profilo.",
+      schema(**TEMP, **KEY),
+      control=True)
 def tool_set_temperature(args):
     printer_id(args)
     alias, heater, target = args["printer"], args.get("heater"), args.get("target")
@@ -1841,6 +1789,10 @@ def tool_set_temperature(args):
     return command_reply(execute(alias, "temperature", params, args.get("idempotency_key")))
 
 
+@tool("prepare_temperature",
+      "Prepara una temperatura sopra soglia." + CONFIRM_RULE,
+      schema(**TEMP),
+      control=True)
 def tool_prepare_temperature(args):
     printer_id(args)
     alias, heater, target = args["printer"], args.get("heater"), args.get("target")
@@ -1853,11 +1805,19 @@ def tool_prepare_temperature(args):
         return issue_token(alias, "temperature", {"heater": heater, "target": target}, f"{heater} di {alias} a {target} gradi.")
 
 
+@tool("confirm_temperature",
+      "Applica la temperatura preparata, dopo il si' dell'utente.",
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_temperature(args):
     printer_id(args)
     return command_reply(execute(args["printer"], "temperature", None, args.get("idempotency_key"), token=args.get("token")))
 
 
+@tool("plate_preview",
+      "Miniatura di un piatto di un progetto multi-piatto.",
+      {"type": "object", "properties": {"id": {"type": "integer"}, "plate": {"type": "integer"}}, "required": ["id", "plate"]},
+      control=True, app_only=True)
 def tool_plate_preview(args):
     """Thumbnail of one plate of a draft project, for the plate picker."""
     rid, n = args.get("id"), args.get("plate")
@@ -1872,6 +1832,10 @@ def tool_plate_preview(args):
     return as_text({"png": plate_png(row[0], path)})
 
 
+@tool("file_preview",
+      "Anteprima della piastra affettata di un file.",
+      {"type": "object", "properties": {"file_id": {"type": "integer"}}, "required": ["file_id"]},
+      control=True, app_only=True)
 def tool_file_preview(args):
     """The sliced plate image inside a stored .gcode.3mf, for the app before printing."""
     file_id = args.get("file_id")
@@ -2094,6 +2058,9 @@ def bed_of_printer(alias, link, snapshot):
     return onboard.bed_of(added.get("model") or onboard.model_from_serial(getattr(link, "serial", None)))
 
 
+@tool("print_objects",
+      "Oggetti della stampa in corso: id, nome, posizione sul piatto, se gia' saltati, con la foto del piatto. Da usare prima di prepare_skip_objects. note spiega perche' l'elenco e' vuoto.",
+      schema())
 def tool_print_objects(args):
     """Objects of the print running now (id, label, footprint, skipped), with the plate picture. Never raises for a missing list."""
     printer_id(args)
@@ -2112,6 +2079,7 @@ def tool_print_objects(args):
     return as_text({"objects": objects, "plate": plate, "image": png, "note": note})
 
 
+@tool("print_preview", "Immagine del lavoro in stampa.", control=True, app_only=True)
 def tool_print_preview(args):
     """Image of the job printing now, for the Status tab's second page; None when nothing is printing."""
     printer_id(args)
@@ -2529,6 +2497,9 @@ def slot_filament(alias, raw, slot):
     raise ToolError("Set this spool in Filament first")
 
 
+@tool("list_printers",
+      "Elenco delle stampanti gestite da Pygmy: alias, nome e modello. Nessun access code.",
+      {"type": "object", "properties": {}, "required": []})
 def tool_list_printers(_args):
     """The printers Pygmy manages, for the app's picker: aliases, display names, models. No access codes."""
     names, models = app_names_models()
@@ -2542,6 +2513,7 @@ def tool_list_printers(_args):
                     "klipper": klipper, "public_url": CFG.get("public_url", "")})
 
 
+@tool("rename_printer", "", control=True, app_only=True)
 def tool_rename_printer(args):
     """New display name; for an Other Klipper printer also what it is (label). The alias stays."""
     alias, name = args["printer"], (args.get("name") or "").strip()
@@ -2555,8 +2527,8 @@ def tool_rename_printer(args):
             label = (args.get("label") or "").strip()[:60]
             entry.pop("label", None) if not label else entry.update(label=label)
         onboard.save_store(store_path(), store)
-    if HA is not None:
-        HA.add_alias(alias, name)
+    if APP.ha is not None:
+        APP.ha.add_alias(alias, name)
     return as_text({"ok": True})
 
 
@@ -2676,6 +2648,7 @@ def default_process_of(alias):
     return row[0] if row else None
 
 
+@tool("orca_profiles", "", control=True, app_only=True)
 def tool_orca_profiles(args):
     """Upload (bundle_b64), pick the loaded filament (loaded), or just read the state. Klipper printers only."""
     import base64
@@ -2765,6 +2738,11 @@ def watch_orca_cloud():
             print(f"orca cloud: {type(err).__name__}", flush=True)
 
 
+@tool("orca_cloud",
+      "Account Orca Cloud, uno solo per tutte le stampanti: stato e accesso con Google, Apple, GitHub o email. Fornisce filamenti e processi; la macchina resta quella della stampante. Azioni: status, login, login_paste, login_done, logout.",
+      {"type": "object", "properties": {"printer": {"type": "string", "description": "Ignorato: l'account e' globale"}, "action": {"type": "string", "enum": ["status", "login", "login_paste", "login_done", "logout"]}, "provider": {"type": "string", "enum": ["google", "apple", "github", "email"]}, "email": {"type": "string"}, "password": {"type": "string"}, "url": {"type": "string", "description": "Indirizzo incollato dall'utente dopo l'accesso nel browser"}}, "required": [], "additionalProperties": False},
+      control=True)
+@tool("orca_cloud", "", control=True, app_only=True)
 def tool_orca_cloud(args):
     """Orca Cloud through the slicer: status and the sign-in window. Global, no printer argument."""
     action = args.get("action") or "status"
@@ -2809,6 +2787,9 @@ def cfg_machine_of(printer):
     return entry.get("machine") if model_from_cfg(entry.get("model")) else None
 
 
+@tool("printer_info",
+      "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo. Con file_id la risposta ha anche fits: null = questa stampante e' adatta al file affettato (modello e ugello), altrimenti il motivo.",
+      optional_props((), **FILE_ID))
 def tool_printer_info(args):
     printer_id(args)
     alias = args["printer"]
@@ -2890,6 +2871,10 @@ def store_photo(jpeg, base=None):
     return f"{base or CFG.get('public_url') or CFG.get('local_url', '')}/photo/{photo_id}"
 
 
+@tool("prepare_print_start",
+      "Controlla stampante e file e scatta la foto del piatto. Mostra foto, photo_url e riepilogo completo, avvisi sulla bobina compresi, all'utente e chiama il confirm solo dopo il suo si' esplicito.",
+      {**schema(**FILE_ID, **SLOT), "required": ["printer", "file_id"]},
+      control=True)
 def tool_prepare_print_start(args):
     pid = printer_id(args)
     alias = args["printer"]
@@ -2984,6 +2969,10 @@ def _reprint_download(alias, link, name):
     return None
 
 
+@tool("prepare_reprint",
+      "Prepares printing a file again from the printer's own storage (or Pygmy's copy if it left the printer). Use a name from printer_files. Same answer and same confirm_print_start as prepare_print_start.",
+      optional_props(("name",), name={"type": "string", "description": "File name as printer_files lists it"}),
+      control=True)
 def tool_prepare_reprint(args):
     """Print a file again: from the printer's own storage, else from Pygmy's copy. Same sheet and confirm as a new print."""
     pid = printer_id(args)
@@ -3049,6 +3038,10 @@ def tool_prepare_reprint(args):
                        thumb=plate_png(data, f"Metadata/plate_{plate}.png", True))
 
 
+@tool("confirm_print_start",
+      "Avvia la stampa preparata, dopo il si' dell'utente sulla foto del piatto.",
+      {**schema(**TOKEN, **KEY, **SLOTS), "required": ["printer", "token", "idempotency_key"]},
+      control=True)
 def tool_confirm_print_start(args):
     printer_id(args)
     alias = args["printer"]
@@ -3081,7 +3074,7 @@ def home_gcode(alias, axes):
     return (HOME_GCODE_KLIPPER if isinstance(LINKS.get(alias), MoonrakerLink) else HOME_GCODE)[axes]
 CLOCK = time.monotonic  # patched in tests
 # Alias -> {"homed", "pos", "drops", "busy_until"}. In memory on purpose: a restart forgets the homing.
-AXES = {}
+AXES = APP.axes
 
 
 def axes_of(alias, raw=None):
@@ -3195,6 +3188,10 @@ def run_motion(name, args, action, params=None, confirmed=False):
         return as_text({"printer": alias, "action": action, "outcome": "sent", "detail": text})
 
 
+@tool("prepare_home",
+      "Prepara l'azzeramento assi con la foto del piatto: giudica la foto prima di confermare. Mai durante una stampa." + CONFIRM_RULE,
+      schema(**HOME_AXES),
+      control=True)
 def tool_prepare_home(args):
     pid = printer_id(args)
     alias, axes = args["printer"], args.get("axes")
@@ -3214,14 +3211,23 @@ def tool_prepare_home(args):
         return parts + issue_token(alias, "home", {"axes": axes}, summary, **photo)
 
 
+@tool("confirm_home", "Esegue l'azzeramento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), control=True)
 def tool_confirm_home(args):
     return run_motion("confirm_home", args, "home")
 
 
+@tool("move",
+      f"Sposta gli assi in mm assoluti, solo dopo azzeramento completo. Z scende libera solo nella posa sicura X-48 Y256, altrimenti prepare_move e confirm_move.",
+      optional_axes(**KEY),
+      control=True)
 def tool_move(args):
     return run_motion("move", args, "move", axes_params(args))
 
 
+@tool("prepare_move",
+      "Prepara un movimento assi con la foto del piatto, anche con discesa di Z." + CONFIRM_RULE,
+      optional_axes(),
+      control=True)
 def tool_prepare_move(args):
     pid = printer_id(args)
     alias, params = args["printer"], axes_params(args)
@@ -3234,6 +3240,7 @@ def tool_prepare_move(args):
         return parts + issue_token(alias, "move", params, summary, **photo)
 
 
+@tool("confirm_move", "Esegue il movimento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), control=True)
 def tool_confirm_move(args):
     return run_motion("confirm_move", args, "move", confirmed=True)
 
@@ -3242,6 +3249,10 @@ def tool_confirm_move(args):
 JOG_FEED = {"x": XY_FEED, "y": XY_FEED, "z": Z_FEED}
 
 
+@tool("jog",
+      "Movimento relativo in mm su una stampante Klipper, un asse alla volta, al massimo 100 mm. Solo con l'asse azzerato.",
+      schema(axis={"type": "string", "enum": ["x", "y", "z"]}, distance={"type": "number", "description": "Millimetri, da -100 a 100: positivo avanti/su, negativo indietro/giu'"}, **KEY),
+      control=True)
 def tool_jog(args):
     printer_id(args)
     alias, key = args["printer"], args.get("idempotency_key")
@@ -3292,6 +3303,10 @@ def tool_jog(args):
         return as_text({"printer": alias, "action": "jog", "outcome": "sent", "detail": text})
 
 
+@tool("home",
+      "Azzeramento diretto su una stampante Klipper, senza foto: 'G28 X Y' o 'G28'. Mai durante una stampa.",
+      schema(**HOME_AXES_KLIPPER, **KEY),
+      control=True)
 def tool_home(args):
     """Direct homing on a Klipper printer: no photo token, the app's tap is the human yes."""
     printer_id(args)
@@ -3321,6 +3336,10 @@ def tool_home(args):
         return as_text({"printer": alias, "action": "home", "outcome": "sent", "detail": text})
 
 
+@tool("motors_off",
+      "Rilascia i motori di una stampante Klipper (M84): la posizione va persa e serve un nuovo Home. Mai durante una stampa.",
+      schema(**KEY),
+      control=True)
 def tool_motors_off(args):
     printer_id(args)
     alias = args["printer"]
@@ -3391,6 +3410,10 @@ LOAD_FILAMENT = {"print": {"command": "ams_change_filament", "ams_id": 255, "slo
                            "target": 254, "curr_temp": -1, "tar_temp": -1}}
 
 
+@tool("set_print_speed",
+      "Imposta la velocita' di stampa da 1 a 4. Solo durante una stampa o in pausa.",
+      schema(level={"type": "integer", "description": "Velocita' 1-4"}, **KEY),
+      control=True)
 def tool_set_print_speed(args):
     level = args.get("level")
     if type(level) is not int or level not in SPEED_LEVELS:
@@ -3405,6 +3428,10 @@ def tool_set_print_speed(args):
     return run_direct("set_print_speed", args, "print_speed", params, ("RUNNING", "PAUSE"), send)
 
 
+@tool("set_fan",
+      "Imposta la velocita' di una ventola da 0 a 100%.",
+      schema(fan={"type": "string", "enum": ["part", "aux", "chamber"]}, percent={"type": "integer", "description": "0-100"}, **KEY),
+      control=True)
 def tool_set_fan(args):
     fan, percent = args.get("fan"), args.get("percent")
     if fan not in FAN_INDEX:
@@ -3421,6 +3448,10 @@ def tool_set_fan(args):
     return run_direct("set_fan", args, "set_fan", params, None, send)
 
 
+@tool("set_detector",
+      "Attiva o disattiva un sensore xcam. Sensibilita' opzionale per l'arresto.",
+      schema(module={"type": "string", "enum": list(DETECTOR_MODULES)}, enabled={"type": "boolean"}, sensitivity={"type": "string", "enum": list(SENSITIVITIES)}, **KEY),
+      control=True)
 def tool_set_detector(args):
     module, enabled = args.get("module"), args.get("enabled")
     if module not in DETECTOR_MODULES:
@@ -3441,6 +3472,10 @@ def tool_set_detector(args):
     return run_direct("set_detector", args, "set_detector", params, None, send)
 
 
+@tool("set_print_option",
+      "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).",
+      optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_start_photo', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY),
+      control=True)
 def tool_set_print_option(args):
     option, enabled = args.get("option"), args.get("enabled")
     if str(option).startswith("filament_sensor:") and type(enabled) is bool:  # Klipper: SET_FILAMENT_SENSOR
@@ -3489,6 +3524,7 @@ def tool_set_print_option(args):
     return run_direct("set_print_option", args, "set_print_option", params, None, send)
 
 
+@tool("clear_errors", "Pulisce gli errori mostrati dalla stampante.", schema(**KEY), control=True)
 def tool_clear_errors(args):
     def send(_):
         link = link_of(args["printer"])
@@ -3502,6 +3538,10 @@ def tool_clear_errors(args):
     return run_direct("clear_errors", args, "clear_errors", {}, None, send)
 
 
+@tool("dismiss_spaghetti",
+      "Falso allarme spaghetti: niente avvisi fino alla fine di questa stampa. Solo su richiesta dell'utente.",
+      schema(),
+      control=True)
 def tool_dismiss_spaghetti(args):
     printer_id(args)
     watch = WATCHES.get(args["printer"])
@@ -3546,6 +3586,10 @@ def skip_check(alias, ids, read=None):
     return ids, [by_id[i]["label"] for i in ids], len(objects)
 
 
+@tool("prepare_skip_objects",
+      "Prepara il salto di oggetti in stampa, irreversibile. Solo durante stampa o pausa." + CONFIRM_RULE,
+      SKIP_SCHEMA,
+      control=True)
 def tool_prepare_skip_objects(args):
     printer_id(args)
     alias = args["printer"]
@@ -3576,6 +3620,10 @@ def tool_prepare_skip_objects(args):
                                                            "job": link_of(alias).snapshot().get("subtask_name")}, summary)
 
 
+@tool("confirm_skip_objects",
+      "Esegue il salto di oggetti preparato, dopo il si' dell'utente." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_skip_objects(args):
     def send(params):
         alias = args["printer"]
@@ -3600,6 +3648,10 @@ def tool_confirm_skip_objects(args):
     return run_direct("confirm_skip_objects", args, "skip_objects", None, ("RUNNING", "PAUSE"), send)
 
 
+@tool("prepare_calibration",
+      "Prepara una calibrazione (livellamento, vibrazioni, rumore motori): gli assi si muovono e il piatto viene sondato." + CONFIRM_RULE,
+      schema(items={"type": "array", "items": {"type": "string", "enum": list(CALIBRATION_BITS)}}),
+      control=True)
 def tool_prepare_calibration(args):
     pid = printer_id(args)
     alias = args["printer"]
@@ -3615,6 +3667,10 @@ def tool_prepare_calibration(args):
         return [image_content(jpeg)] + issue_token(alias, "calibration", {"items": items, "option": option}, summary, **photo)
 
 
+@tool("confirm_calibration",
+      "Esegue la calibrazione preparata, dopo il si' dell'utente." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_calibration(args):
     def send(params):
         payload = {"print": {"command": "calibration", "option": params["option"]}}
@@ -3635,6 +3691,10 @@ def _active_fault(alias, code):
     return fault
 
 
+@tool("prepare_answer",
+      "Prepara la risposta a un messaggio della stampante Bambu (un pulsante di attention[].answers: id e code). I messaggi di sicurezza richiedono il si' dell'utente." + CONFIRM_RULE,
+      schema(code={"type": "string", "description": "attention[].code del messaggio"}, action={"type": "integer", "description": "id del pulsante da attention[].answers"}),
+      control=True)
 def tool_prepare_answer(args):
     printer_id(args)
     alias, code, action = args["printer"], args.get("code"), args.get("action")
@@ -3650,6 +3710,10 @@ def tool_prepare_answer(args):
         return issue_token(alias, "answer", {"code": code, "action": action}, summary)
 
 
+@tool("confirm_answer",
+      "Invia la risposta preparata al messaggio della stampante, dopo il si' dell'utente. Rifiuta se la stampante non lo chiede più." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_answer(args):
     def send(params):
         alias = args["printer"]
@@ -3710,6 +3774,10 @@ def filament_change(raw):
 AT_PRINTER = "Da fare davanti alla stampante: "
 
 
+@tool("prepare_load_filament",
+      "Prepara il carico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE,
+      schema(),
+      control=True)
 def tool_prepare_load_filament(args):
     printer_id(args)
     alias = args["printer"]
@@ -3721,6 +3789,10 @@ def tool_prepare_load_filament(args):
         return issue_token(alias, "load_filament", {}, summary)
 
 
+@tool("confirm_load_filament",
+      "Esegue il carico della bobina esterna preparato, dopo il si' dell'utente." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_load_filament(args):
     def send(_):
         return link_of(args["printer"]).publish(with_sequence(json.loads(json.dumps(LOAD_FILAMENT)))), json.dumps(LOAD_FILAMENT, ensure_ascii=False)
@@ -3728,6 +3800,10 @@ def tool_confirm_load_filament(args):
                       after_sent=lambda alias: AXES.pop(alias, None))
 
 
+@tool("prepare_unload_filament",
+      "Prepara lo scarico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE,
+      schema(),
+      control=True)
 def tool_prepare_unload_filament(args):
     printer_id(args)
     alias = args["printer"]
@@ -3740,6 +3816,10 @@ def tool_prepare_unload_filament(args):
         return issue_token(alias, "unload_filament", {"temp": temp}, summary)
 
 
+@tool("confirm_unload_filament",
+      "Esegue lo scarico della bobina esterna preparato, dopo il si' dell'utente." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_unload_filament(args):
     def send(params):
         t = params["temp"]
@@ -3880,6 +3960,7 @@ def studio_preset(text):
             "max": temp("nozzle_temperature_range_high", 230), "models": "all"}
 
 
+@tool("studio_presets", "", control=True, app_only=True)
 def tool_studio_presets(args):
     """Add the user's Bambu Studio filament presets (the .json files' text), so slots set from Studio get a name."""
     files = args.get("files")
@@ -3946,6 +4027,10 @@ def pushall(alias):
     link_of(alias).publish(PUSHALL)
 
 
+@tool("set_nozzle",
+      "Dichiara l'ugello montato (diametro e tipo), scritto nella stampante. Solo a stampante ferma.",
+      schema(diameter={"type": "number", "enum": list(NOZZLE_DIAMETERS)}, type={"type": "string", "enum": list(NOZZLE_TYPES)}, **KEY),
+      control=True)
 def tool_set_nozzle(args):
     diameter, kind = args.get("diameter"), args.get("type")
     if type(diameter) not in (int, float) or diameter not in NOZZLE_DIAMETERS:
@@ -3957,6 +4042,10 @@ def tool_set_nozzle(args):
                       publish_send(args.get("printer"), payload), after_sent=pushall)
 
 
+@tool("set_spool",
+      "Dichiara un filamento (profilo filamento e colore RRGGBBAA), scritto nella stampante: la bobina esterna (solo a stampante ferma) o lo slot AMS indicato (anche durante la stampa).",
+      optional_props(("profile_id", "color"), profile_id={"type": "string", "description": "Id da printer_info, choices.spool_profiles"}, color={"type": "string", "description": "RRGGBBAA esadecimale maiuscolo"}, slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS da modificare, per esempio A2 o HT1. Senza: la bobina esterna."}, **KEY),
+      control=True)
 def tool_set_spool(args):
     profile, color, slot = args.get("profile_id"), args.get("color"), args.get("slot")
     entry = next((e for e in spool_entries(args.get("printer")) if e["id"] == profile), None) if isinstance(profile, str) else None
@@ -3996,6 +4085,10 @@ def tool_set_spool(args):
 PRINTING = ("RUNNING", "PREPARE", "PAUSE")
 
 
+@tool("read_filament",
+      "Rilegge il tag RFID di uno slot AMS (la bobina gira). Mai mentre quell'AMS alimenta la stampa.",
+      schema(slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS, per esempio A1 o HT1"}, **KEY),
+      control=True)
 def tool_read_filament(args):
     """Ask the AMS to read a slot's RFID tag again (it turns the spool), as Bambu Studio's refresh does."""
     printer_id(args)
@@ -4038,6 +4131,11 @@ def ams_unit_of(raw, unit):
     return None
 
 
+@tool("ams_dry",
+      "Asciuga un AMS 2 Pro o AMS HT (asciugatura con riscaldatore). Mai durante una stampa; l'AMS HT arriva a 85 °C, gli altri a 65 °C.",
+      optional_props(("unit", "action"), unit={"type": "string", "description": "Lettera AMS A-D oppure l'id riportato dalla stampante"}, action={"type": "string", "enum": ["start", "stop"]}, temp={"type": "integer", "description": "Gradi Celsius, 45-65 oppure 45-85 per AMS HT"}, hours={"type": "integer", "description": "Ore di asciugatura, 1-24"}, **KEY),
+      control=True)
+@tool("ams_dry", "", control=True, app_only=True)
 def tool_ams_dry(args):
     """Start or stop drying on an AMS 2 Pro / AMS HT unit, as Bambu Studio sends it."""
     printer_id(args)
@@ -4085,6 +4183,10 @@ def plate_type(alias):
     return row[0] if row else None
 
 
+@tool("set_plate",
+      "Dichiara il piatto montato (nomi OrcaSlicer). La A1 non lo memorizza: lo tiene Pygmy e lo riporta in printer_info.",
+      schema(plate={"type": "string", "enum": list(PLATE_TYPES)}),
+      control=True)
 def tool_set_plate(args):
     printer_id(args)
     plate = args.get("plate")
@@ -4095,6 +4197,9 @@ def tool_set_plate(args):
     return as_text({"printer": args["printer"], "plate_type": plate, "outcome": "saved"})
 
 
+@tool("ready_files",
+      "File affettati nella cartella di Pygmy, i piu recenti prima, pronti per prepare_print_start.",
+      schema())
 def tool_ready_files(args):
     printer_id(args)
     rows = DB.execute("SELECT file_id, name, model, nozzle, filament, time_s, weight_g, plate FROM uploads ORDER BY file_id DESC").fetchall()
@@ -4116,6 +4221,10 @@ def pop_queued(alias, file_id):
             DB.execute("DELETE FROM queue WHERE id=?", (row[0],))
 
 
+@tool("queue_add",
+      "Mette un file in coda per questa stampante. own=true: la voce possiede il file e quando viene rimossa senza altre voci il file viene eliminato.",
+      optional_props(("file_id",), own={"type": "boolean"}),
+      control=True)
 def tool_queue_add(args):
     printer_id(args)
     file_id = args.get("file_id")
@@ -4132,6 +4241,10 @@ def tool_queue_add(args):
     return as_text({"id": cur.lastrowid})
 
 
+@tool("queue_remove",
+      "Rimuove una voce dalla coda. Se own e nessun altro uso del file, elimina anche il file.",
+      schema(id={"type": "integer"}),
+      control=True)
 def tool_queue_remove(args):
     printer_id(args)
     qid = args.get("id")
@@ -4151,6 +4264,7 @@ def tool_queue_remove(args):
     return as_text({"removed": qid})
 
 
+@tool("queue_list", "Coda di questa stampante, la piu' vecchia prima.", schema())
 def tool_queue_list(args):
     printer_id(args)
     rows = DB.execute(
@@ -4166,6 +4280,7 @@ def tool_queue_list(args):
     return as_text({"jobs": jobs})
 
 
+@tool("delete_file", "Elimina un file pronto da stampare.", schema(file_id={"type": "integer"}), control=True)
 def tool_delete_file(args):
     printer_id(args)
     file_id = args.get("file_id")
@@ -4180,6 +4295,10 @@ def tool_delete_file(args):
     return as_text({"deleted": file_id})
 
 
+@tool("rename_file",
+      "Rinomina un file pronto da stampare.",
+      schema(file_id={"type": "integer"}, name={"type": "string", "description": "Nuovo nome senza estensione"}),
+      control=True)
 def tool_rename_file(args):
     printer_id(args)
     file_id = args.get("file_id")
@@ -4229,6 +4348,10 @@ def wake_orca(request_id):
     return thread
 
 
+@tool("cancel_request",
+      "Annulla una richiesta di link aperta.",
+      schema(request_id={"type": "integer"}),
+      control=True)
 def tool_cancel_request(args):
     printer_id(args)
     rid = args.get("request_id")
@@ -4259,6 +4382,10 @@ def request_engine(args):
     return engine
 
 
+@tool("request_print",
+      "Mette in coda un link Printables o Thingiverse per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.",
+      optional_props(("url", "copies"), url={"type": "string", "description": "https://www.printables.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}),
+      control=True)
 def tool_request_print(args):
     printer_id(args)
     url = args.get("url")
@@ -4351,6 +4478,10 @@ def upload_model(alias, name, data, engine=None, choices=None, slot=None, draft=
             "outcome": "queued for slicing"}
 
 
+@tool("reply_request",
+      "Risposta dell'utente a una richiesta blocked (per esempio una scelta o un codice richiesti): la richiesta torna pending con il campo reply per Orca-Cad.",
+      schema(request_id={"type": "integer"}, reply={"type": "string"}),
+      control=True)
 def tool_reply_request(args):
     """the user answers a blocked request (e.g. a code or a choice it needs): it goes back to pending with the reply."""
     printer_id(args)
@@ -4373,6 +4504,10 @@ def tool_reply_request(args):
     return as_text({"request_id": rid, "outcome": "reply sent to Orca-Cad"})
 
 
+@tool("slice_request",
+      "Affetta una richiesta in draft: stampante (anche diversa), uno slot per colore del modello, impostazioni, copie. standard=true ignora choices.",
+      optional_props(("id", "slots"), id={"type": "integer"}, slots={"type": "array", "items": {"type": "string"}, "description": "Uno slot per colore, nell'ordine di facts.colors"}, choices={"type": "object"}, copies={"type": "integer", "minimum": 1, "maximum": 20}, standard={"type": "boolean"}),
+      control=True)
 def tool_slice_request(args):
     """The app's step 4: a draft gets its printer, one spool per model colour and settings, then slices.
     A sliced job not started yet (ready) can be sliced again with other files, copies or settings."""
@@ -4628,6 +4763,9 @@ def slice_worker():
         SLICE_WAKE.clear()
 
 
+@tool("print_requests",
+      "Richieste di link aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su Pygmy, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.",
+      {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False})
 def tool_print_requests(args):
     printer_id(args)
     printer = args["printer"]
@@ -4678,6 +4816,10 @@ def tool_print_requests(args):
     return as_text({"requests": out})
 
 
+@tool("prepare_gcode",
+      "Prepara l'invio di G-code grezzo. Pygmy non controlla i limiti del G-code grezzo." + CONFIRM_RULE,
+      schema(gcode={"type": "string", "description": "G-code da inviare, max 2000 caratteri"}),
+      control=True)
 def tool_prepare_gcode(args):
     pid = printer_id(args)
     alias = args["printer"]
@@ -4693,6 +4835,10 @@ def tool_prepare_gcode(args):
         return [image_content(jpeg)] + issue_token(alias, "gcode", {"gcode": gcode}, summary, **photo)
 
 
+@tool("confirm_gcode",
+      "Invia il G-code preparato, dopo il si' dell'utente." + CONFIRM_RULE,
+      schema(**TOKEN, **KEY),
+      control=True)
 def tool_confirm_gcode(args):
     def send(params):
         text = params["gcode"]
@@ -4701,6 +4847,10 @@ def tool_confirm_gcode(args):
                       after_sent=lambda alias: AXES.pop(alias, None))
 
 
+@tool("recheck",
+      "Rilegge lo stato dopo un esito sconosciuto e sblocca la stampante. Non reinvia nulla; un avvio rimasto in coda viene annullato.",
+      schema(),
+      control=True)
 def tool_recheck(args):
     printer_id(args)
     alias = args["printer"]
@@ -4709,115 +4859,6 @@ def tool_recheck(args):
         if result is None:
             return as_text({"printer": alias, "locked": False})
         return as_text({**result, "locked": False})
-
-
-def schema(**extra):
-    props = {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, **extra}
-    return {"type": "object", "properties": props, "required": list(props), "additionalProperties": False}
-
-
-SKIP_SCHEMA = {"type": "object", "properties": {
-    "printer": {"type": "string", "description": "Alias della stampante, per esempio a1"},
-    "objects": {"type": "array", "items": {"type": "string"}, "description": "Id degli oggetti da saltare, come in print_objects"},
-    "obj_ids": {"type": "array", "items": {"type": "integer"}, "description": "Solo Bambu, vecchio modo: id interi; meglio objects"}},
-    "required": ["printer"], "additionalProperties": False}
-KEY = {"idempotency_key": {"type": "string", "description": "Chiave nuova per ogni comando (8-128 caratteri); stessa chiave, stesso esito senza reinvio"}}
-LIGHT_SWITCH = {"type": "object", "properties": {
-    "printer": {"type": "string", "description": "Alias della stampante, per esempio a1"},
-    "on": {"type": "boolean", "description": "true accende, false spegne"},
-    "light": {"type": "string", "description": "Nome della luce da status.lights; ometti per tutte"}},
-    "required": ["printer", "on"], "additionalProperties": False}
-TOKEN = {"token": {"type": "string", "description": "confirm_token restituito dal prepare"}}
-TEMP = {"heater": {"type": "string", "enum": ["nozzle", "bed", "chamber"]}, "target": {"type": "integer", "description": "Gradi Celsius, 0 spegne"}}
-FILE_ID = {"file_id": {"type": "integer", "description": "file_id restituito dallo script pygmy-upload.sh"}}
-SLOT = {"slot": {"type": "string", "description": "optional AMS slot to use, e.g. A2, B1, HT or external; default: the tray matching the file's material and nearest colour"}}
-SLOTS = {"slots": {"type": "array", "items": {"type": "string"}, "description": "optional: one slot id per row of the sheet's feed (A1..D4, HT1.., external) to use instead of the slot it shows; omit to use the sheet's choice"}}
-CONFIRM_RULE = " Mostra il riepilogo all'utente e chiama il confirm solo dopo il suo si' esplicito."
-HOME_AXES = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X (Z fermo), all = G28 (Z tasta il piatto)"}}
-HOME_AXES_KLIPPER = {"axes": {"type": "string", "enum": ["xy", "all"], "description": "xy = G28 X Y (Z fermo), all = G28 (Z tasta il piatto)"}}
-MOVE_AXES = {axis: {"type": "number", "description": f"{axis.upper()} assoluta in mm, ometti per lasciarla ferma"} for axis in "xyz"}
-
-
-def optional_props(required, **extra):
-    result = schema(**extra)
-    result["required"] = ["printer", *required]
-    return result
-
-
-def optional_axes(**extra):
-    result = schema(**MOVE_AXES, **extra)
-    result["required"] = ["printer", *extra]
-    return result
-
-
-TOOLS = {
-    "status": (tool_status, "Stato attuale della stampante: progresso, temperature, errori HMS. attention elenca i messaggi attivi: handling persona = serve un intervento manuale da chiedere all'utente; sicurezza = non rispondere mai da solo; notifica = solo informazione (es. scheda SD piena), non blocca la stampante.", schema(), False),
-    "list_printers": (tool_list_printers, "Elenco delle stampanti gestite da Pygmy: alias, nome e modello. Nessun access code.", {"type": "object", "properties": {}, "required": []}, False),
-    "orca_cloud": (tool_orca_cloud, "Account Orca Cloud, uno solo per tutte le stampanti: stato e accesso con Google, Apple, GitHub o email. Fornisce filamenti e processi; la macchina resta quella della stampante. Azioni: status, login, login_paste, login_done, logout.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Ignorato: l'account e' globale"}, "action": {"type": "string", "enum": ["status", "login", "login_paste", "login_done", "logout"]}, "provider": {"type": "string", "enum": ["google", "apple", "github", "email"]}, "email": {"type": "string"}, "password": {"type": "string"}, "url": {"type": "string", "description": "Indirizzo incollato dall'utente dopo l'accesso nel browser"}}, "required": [], "additionalProperties": False}, True),
-    "printer_info": (tool_printer_info, "Dati per lo slicing: modello, ugello, filamento caricato con grammi rimasti, stampanti disponibili, se e' libera. plate = piatto visto ora dalla camera: clear, occupied o unknown con il motivo. null = dato non noto, non indovinarlo. Con file_id la risposta ha anche fits: null = questa stampante e' adatta al file affettato (modello e ugello), altrimenti il motivo.", optional_props((), **FILE_ID), False),
-    "camera_snapshot": (tool_camera_snapshot, "Foto della camera. Da usare solo se l'utente la chiede esplicitamente.", schema(), False),
-    "plate_photo": (tool_plate_photo, "Foto del piatto per decidere se e' libero. Segui le regole nella risposta.", schema(), False),
-    "hms_diagnose": (tool_hms_diagnose, "Errori HMS attivi con codice, modulo, gravita', descrizione, azioni possibili e handling (persona o sicurezza). Each error lists the tools that can answer it (resume, ignore, stop): use them only with the user's yes; ignore skips a warning the printer asks about.", schema(), False),
-    "error_log": (tool_error_log, "Every printer error code Pygmy has seen, newest first (max 50): printer, code, description, first_seen, last_seen, count.", {"type": "object", "properties": {}, "required": []}, False),
-    "plate_cleared": (tool_plate_cleared, "Segna il piatto come liberato dopo una stampa finita: solo quando the user lo dice o lo vede dalla foto.", schema(), True),
-    "set_light": (tool_set_light, "Accende o spegne la luce della camera.", LIGHT_SWITCH, True),
-    "pause": (simple_command("pause"), "Mette in pausa la stampa e verifica lo stato.", schema(**KEY), True),
-    "resume": (simple_command("resume"), "Riprende una stampa in pausa e verifica lo stato.", schema(**KEY), True),
-    "ignore": (tool_ignore, "Ignores the warning the print is paused on (e.g. build plate not detected) and lets the print continue, like Resume.", schema(**KEY), True),
-    "prepare_stop": (tool_prepare_stop, "Prepara lo stop, irreversibile." + CONFIRM_RULE, schema(), True),
-    "confirm_stop": (tool_confirm_stop, "Esegue lo stop preparato, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
-    "set_temperature": (tool_set_temperature, "Imposta una temperatura entro la soglia del profilo.", schema(**TEMP, **KEY), True),
-    "prepare_temperature": (tool_prepare_temperature, "Prepara una temperatura sopra soglia." + CONFIRM_RULE, schema(**TEMP), True),
-    "confirm_temperature": (tool_confirm_temperature, "Applica la temperatura preparata, dopo il si' dell'utente.", schema(**TOKEN, **KEY), True),
-    "prepare_print_start": (tool_prepare_print_start, "Controlla stampante e file e scatta la foto del piatto. Mostra foto, photo_url e riepilogo completo, avvisi sulla bobina compresi, all'utente e chiama il confirm solo dopo il suo si' esplicito.", {**schema(**FILE_ID, **SLOT), "required": ["printer", "file_id"]}, True),
-    "prepare_reprint": (tool_prepare_reprint, "Prepares printing a file again from the printer's own storage (or Pygmy's copy if it left the printer). Use a name from printer_files. Same answer and same confirm_print_start as prepare_print_start.", optional_props(("name",), name={"type": "string", "description": "File name as printer_files lists it"}), True),
-    "confirm_print_start": (tool_confirm_print_start, "Avvia la stampa preparata, dopo il si' dell'utente sulla foto del piatto.", {**schema(**TOKEN, **KEY, **SLOTS), "required": ["printer", "token", "idempotency_key"]}, True),
-    "prepare_home": (tool_prepare_home, "Prepara l'azzeramento assi con la foto del piatto: giudica la foto prima di confermare. Mai durante una stampa." + CONFIRM_RULE, schema(**HOME_AXES), True),
-    "confirm_home": (tool_confirm_home, "Esegue l'azzeramento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "move": (tool_move, f"Sposta gli assi in mm assoluti, solo dopo azzeramento completo. Z scende libera solo nella posa sicura X-48 Y256, altrimenti prepare_move e confirm_move.", optional_axes(**KEY), True),
-    "prepare_move": (tool_prepare_move, "Prepara un movimento assi con la foto del piatto, anche con discesa di Z." + CONFIRM_RULE, optional_axes(), True),
-    "confirm_move": (tool_confirm_move, "Esegue il movimento preparato." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "jog": (tool_jog, "Movimento relativo in mm su una stampante Klipper, un asse alla volta, al massimo 100 mm. Solo con l'asse azzerato.", schema(axis={"type": "string", "enum": ["x", "y", "z"]}, distance={"type": "number", "description": "Millimetri, da -100 a 100: positivo avanti/su, negativo indietro/giu'"}, **KEY), True),
-    "home": (tool_home, "Azzeramento diretto su una stampante Klipper, senza foto: 'G28 X Y' o 'G28'. Mai durante una stampa.", schema(**HOME_AXES_KLIPPER, **KEY), True),
-    "motors_off": (tool_motors_off, "Rilascia i motori di una stampante Klipper (M84): la posizione va persa e serve un nuovo Home. Mai durante una stampa.", schema(**KEY), True),
-    "recheck": (tool_recheck, "Rilegge lo stato dopo un esito sconosciuto e sblocca la stampante. Non reinvia nulla; un avvio rimasto in coda viene annullato.", schema(), True),
-    "set_print_speed": (tool_set_print_speed, "Imposta la velocita' di stampa da 1 a 4. Solo durante una stampa o in pausa.", schema(level={"type": "integer", "description": "Velocita' 1-4"}, **KEY), True),
-    "set_fan": (tool_set_fan, "Imposta la velocita' di una ventola da 0 a 100%.", schema(fan={"type": "string", "enum": ["part", "aux", "chamber"]}, percent={"type": "integer", "description": "0-100"}, **KEY), True),
-    "set_detector": (tool_set_detector, "Attiva o disattiva un sensore xcam. Sensibilita' opzionale per l'arresto.", schema(module={"type": "string", "enum": list(DETECTOR_MODULES)}, enabled={"type": "boolean"}, sensitivity={"type": "string", "enum": list(SENSITIVITIES)}, **KEY), True),
-    "set_print_option": (tool_set_print_option, "Attiva o disattiva un'opzione di stampa. Per pygmy_flow_cali indica mode: auto, on o off (calibrazione del flusso all'avvio).", optional_props(("option", "idempotency_key"), option={"type": "string", "description": f"{', '.join([*PRINT_OPTIONS, 'pygmy_spaghetti', 'pygmy_spaghetti_pause', 'pygmy_start_photo', 'pygmy_flow_cali', 'pygmy_default_process'])}, or filament_sensor:<name> on Klipper"}, enabled={"type": "boolean"}, process={"type": "string", "description": "Solo per pygmy_default_process: il profilo di stampa predefinito della stampante, vuoto = quello integrato"}, mode={"type": "string", "enum": list(FLOW_CALI_MODES), "description": "Solo per pygmy_flow_cali"}, **KEY), True),
-    "clear_errors": (tool_clear_errors, "Pulisce gli errori mostrati dalla stampante.", schema(**KEY), True),
-    "dismiss_spaghetti": (tool_dismiss_spaghetti, "Falso allarme spaghetti: niente avvisi fino alla fine di questa stampa. Solo su richiesta dell'utente.", schema(), True),
-    "print_objects": (tool_print_objects, "Oggetti della stampa in corso: id, nome, posizione sul piatto, se gia' saltati, con la foto del piatto. Da usare prima di prepare_skip_objects. note spiega perche' l'elenco e' vuoto.", schema(), False),
-    "prepare_skip_objects": (tool_prepare_skip_objects, "Prepara il salto di oggetti in stampa, irreversibile. Solo durante stampa o pausa." + CONFIRM_RULE, SKIP_SCHEMA, True),
-    "confirm_skip_objects": (tool_confirm_skip_objects, "Esegue il salto di oggetti preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "prepare_calibration": (tool_prepare_calibration, "Prepara una calibrazione (livellamento, vibrazioni, rumore motori): gli assi si muovono e il piatto viene sondato." + CONFIRM_RULE, schema(items={"type": "array", "items": {"type": "string", "enum": list(CALIBRATION_BITS)}}), True),
-    "confirm_calibration": (tool_confirm_calibration, "Esegue la calibrazione preparata, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "prepare_answer": (tool_prepare_answer, "Prepara la risposta a un messaggio della stampante Bambu (un pulsante di attention[].answers: id e code). I messaggi di sicurezza richiedono il si' dell'utente." + CONFIRM_RULE, schema(code={"type": "string", "description": "attention[].code del messaggio"}, action={"type": "integer", "description": "id del pulsante da attention[].answers"}), True),
-    "confirm_answer": (tool_confirm_answer, "Invia la risposta preparata al messaggio della stampante, dopo il si' dell'utente. Rifiuta se la stampante non lo chiede più." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "prepare_load_filament": (tool_prepare_load_filament, "Prepara il carico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE, schema(), True),
-    "confirm_load_filament": (tool_confirm_load_filament, "Esegue il carico della bobina esterna preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "prepare_unload_filament": (tool_prepare_unload_filament, "Prepara lo scarico della bobina esterna: l'ugello si scalda." + CONFIRM_RULE, schema(), True),
-    "confirm_unload_filament": (tool_confirm_unload_filament, "Esegue lo scarico della bobina esterna preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-    "set_nozzle": (tool_set_nozzle, "Dichiara l'ugello montato (diametro e tipo), scritto nella stampante. Solo a stampante ferma.", schema(diameter={"type": "number", "enum": list(NOZZLE_DIAMETERS)}, type={"type": "string", "enum": list(NOZZLE_TYPES)}, **KEY), True),
-    "set_spool": (tool_set_spool, "Dichiara un filamento (profilo filamento e colore RRGGBBAA), scritto nella stampante: la bobina esterna (solo a stampante ferma) o lo slot AMS indicato (anche durante la stampa).", optional_props(("profile_id", "color"), profile_id={"type": "string", "description": "Id da printer_info, choices.spool_profiles"}, color={"type": "string", "description": "RRGGBBAA esadecimale maiuscolo"}, slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS da modificare, per esempio A2 o HT1. Senza: la bobina esterna."}, **KEY), True),
-    "read_filament": (tool_read_filament, "Rilegge il tag RFID di uno slot AMS (la bobina gira). Mai mentre quell'AMS alimenta la stampa.", schema(slot={"type": "string", "pattern": "^(?:[A-D][1-4]|HT[1-9])$", "description": "Slot AMS, per esempio A1 o HT1"}, **KEY), True),
-    "ams_dry": (tool_ams_dry, "Asciuga un AMS 2 Pro o AMS HT (asciugatura con riscaldatore). Mai durante una stampa; l'AMS HT arriva a 85 °C, gli altri a 65 °C.", optional_props(("unit", "action"), unit={"type": "string", "description": "Lettera AMS A-D oppure l'id riportato dalla stampante"}, action={"type": "string", "enum": ["start", "stop"]}, temp={"type": "integer", "description": "Gradi Celsius, 45-65 oppure 45-85 per AMS HT"}, hours={"type": "integer", "description": "Ore di asciugatura, 1-24"}, **KEY), True),
-    "set_plate": (tool_set_plate, "Dichiara il piatto montato (nomi OrcaSlicer). La A1 non lo memorizza: lo tiene Pygmy e lo riporta in printer_info.", schema(plate={"type": "string", "enum": list(PLATE_TYPES)}), True),
-    "delete_file": (tool_delete_file, "Elimina un file pronto da stampare.", schema(file_id={"type": "integer"}), True),
-    "rename_file": (tool_rename_file, "Rinomina un file pronto da stampare.", schema(file_id={"type": "integer"}, name={"type": "string", "description": "Nuovo nome senza estensione"}), True),
-    "ready_files": (tool_ready_files, "File affettati nella cartella di Pygmy, i piu recenti prima, pronti per prepare_print_start.", schema(), False),
-    "queue_add": (tool_queue_add, "Mette un file in coda per questa stampante. own=true: la voce possiede il file e quando viene rimossa senza altre voci il file viene eliminato.", optional_props(("file_id",), own={"type": "boolean"}), True),
-    "queue_remove": (tool_queue_remove, "Rimuove una voce dalla coda. Se own e nessun altro uso del file, elimina anche il file.", schema(id={"type": "integer"}), True),
-    "printer_files": (tool_printer_files, "The printer's recent files, newest first, with the result of the last print of each and whether the file is still on the printer. limit defaults to 5, 0 lists all. note explains a listing that is still being read or could not be read.", optional_props((), limit={"type": "integer", "description": "How many files, default 5; 0 = all"}), False),
-    "queue_list": (tool_queue_list, "Coda di questa stampante, la piu' vecchia prima.", schema(), False),
-    "request_print": (tool_request_print, "Mette in coda un link Printables o Thingiverse per Orca-Cad, che lo scarica e lo affetta. draft=true: Pygmy scarica soltanto e la richiesta si ferma in draft con facts (piatti, colori) finche' l'app non manda slice_request.", optional_props(("url", "copies"), url={"type": "string", "description": "https://www.printables.com/..."}, copies={"type": "integer", "minimum": 1, "maximum": 20, "description": "How many copies of the model Orca-Cad should put on the plate (default 1)"}, draft={"type": "boolean"}), True),
-    "slice_request": (tool_slice_request, "Affetta una richiesta in draft: stampante (anche diversa), uno slot per colore del modello, impostazioni, copie. standard=true ignora choices.", optional_props(("id", "slots"), id={"type": "integer"}, slots={"type": "array", "items": {"type": "string"}, "description": "Uno slot per colore, nell'ordine di facts.colors"}, choices={"type": "object"}, copies={"type": "integer", "minimum": 1, "maximum": 20}, standard={"type": "boolean"}), True),
-    "print_requests": (tool_print_requests, "Richieste di link aperte (pending, working, ready, failed). Con id e status la richiesta avanza: working quando Orca-Cad la prende, ready con file_id quando il file e' su Pygmy, failed con note se non riesce. Una richiesta annullata dall'utente da' errore: fermati.", {"type": "object", "properties": {"printer": {"type": "string", "description": "Alias della stampante, per esempio a1"}, "id": {"type": "integer"}, "status": {"type": "string", "enum": list(REQUEST_MOVES)}, "file_id": {"type": "integer"}, "file_ids": {"type": "array", "items": {"type": "integer"}, "description": "Un file per piatto, in ordine di stampa"}, "note": {"type": "string"}, "done": {"type": "integer", "description": "Vecchia forma di status=done"}}, "required": ["printer"], "additionalProperties": False}, False),
-    "reply_request": (tool_reply_request, "Risposta dell'utente a una richiesta blocked (per esempio una scelta o un codice richiesti): la richiesta torna pending con il campo reply per Orca-Cad.", schema(request_id={"type": "integer"}, reply={"type": "string"}), True),
-    "cancel_request": (tool_cancel_request, "Annulla una richiesta di link aperta.", schema(request_id={"type": "integer"}), True),
-    "prepare_gcode": (tool_prepare_gcode, "Prepara l'invio di G-code grezzo. Pygmy non controlla i limiti del G-code grezzo." + CONFIRM_RULE, schema(gcode={"type": "string", "description": "G-code da inviare, max 2000 caratteri"}), True),
-    "confirm_gcode": (tool_confirm_gcode, "Invia il G-code preparato, dopo il si' dell'utente." + CONFIRM_RULE, schema(**TOKEN, **KEY), True),
-}
 
 
 def visible_tools():
@@ -5053,7 +5094,7 @@ class Handler(BaseHTTPRequestHandler):
         refused = ha_refusal()
         if refused:
             return self.reply(503, {"error": refused})
-        if HA is None:
+        if APP.ha is None:
             return self.reply(503, {"error": "Pygmy is still starting"})
         url = urllib.parse.urlsplit(self.path)
         try:
@@ -5064,18 +5105,13 @@ class Handler(BaseHTTPRequestHandler):
             REQUEST.host = self.headers.get("Host", "")  # the RTSP address falls back to the one the client used
             return self.reply(200, ha_snapshot(since))
         if url.path == "/ha/events":
-            with HA._lock:
-                events = [{"seq": n, "alias": alias, "event_type": e.get("event_type"), "title": e.get("title"),
-                           "message": e.get("message")} for n, alias, e in HA.events if n > since]
-                seq = HA.seq
-            return self.reply(200, {"epoch": HA.epoch, "seq": seq, "events": events})
+            return self.reply(200, ha_events(since))
         if url.path.startswith("/ha/photo/"):
             alias = url.path.removeprefix("/ha/photo/")
             if alias not in CFG["printers"]:
                 return self.reply(404, {"error": f"no printer {alias}"})
-            with HA._lock:
-                photo = HA.store.get(f"pygmy/{alias}/photo")
-            if not isinstance(photo, bytes):
+            photo = ha_photo(alias)
+            if photo is None:
                 return self.reply(404, {"error": "no photo yet"})
             self.send_response(200)
             self.send_header("Content-Type", "image/jpeg")
@@ -5091,9 +5127,9 @@ class Handler(BaseHTTPRequestHandler):
         topic, payload = (msg.get("topic"), msg.get("payload")) if isinstance(msg, dict) else (None, None)
         if not isinstance(topic, str) or not isinstance(payload, (str, int, float)):
             return self.reply(400, {"error": "body must be {\"topic\": str, \"payload\": str}"})
-        if HA is None:
+        if APP.ha is None:
             return self.reply(503, {"error": "Pygmy is still starting"})
-        why = HA.handle(topic, str(payload))
+        why = APP.ha.handle(topic, str(payload))
         return self.reply(400, {"error": why}) if why else self.reply(200, {"ok": True})
 
     def ha_accessories(self, msg):
@@ -5101,7 +5137,7 @@ class Handler(BaseHTTPRequestHandler):
         if refused:
             return self.reply(503, {"error": refused})
         try:
-            ACC.post(msg)
+            APP.acc.post(msg)
         except ValueError as err:
             return self.reply(400, {"error": str(err)})
         return self.reply(200, {"ok": True})
@@ -5238,232 +5274,10 @@ class Handler(BaseHTTPRequestHandler):
         self.reply(202) if response is None else self.reply(200, response)
 
 
-def ha_action(alias, action, value, key):
-    try:
-        return _ha_action(alias, action, value, key)
-    except ToolError as err:
-        raise ToolError(ha_english(str(err), action)) from None
-
-
-def _ha_action(alias, action, value, key):
-    """The only commands Home Assistant may send (spec 8.6): never a print start."""
-    if not ha_shared(alias):
-        raise ToolError(f"{(HA._printer_name(alias) if HA else alias)} is not shared with Home Assistant (Pygmy, printer Options)")
-    if action == "light":
-        return set_light(CFG["printers"][alias], value)
-    if action.startswith("light_"):
-        slug = action[len("light_"):]
-        light = next((l for l in read_status(alias).get("lights") or []
-                      if ha_mqtt.light_slug(l.get("name")) == slug), None)
-        if light is None:
-            raise ToolError(f"Unknown light '{slug}'")
-        return set_light(CFG["printers"][alias], value, light["name"])
-    if action == "plate_cleared":
-        return set_plate_pending(alias, False)
-    if action in ("pause", "resume", "stop"):
-        require_support(alias, action)
-        if action == "stop":
-            AXES.pop(alias, None)
-        return command_reply(execute(alias, action, {}, key))
-    if action == "speed":
-        return tool_set_print_speed({"printer": alias, "level": value, "idempotency_key": key})
-    if action in ("fan_part", "fan_aux", "fan_chamber"):
-        return tool_set_fan({"printer": alias, "fan": action[4:], "percent": value, "idempotency_key": key})
-    if action.startswith("opt_") and action[4:] in ("auto_recovery", "sound_enable",
-                                                    "filament_tangle_detect", "pygmy_spaghetti",
-                                                    "pygmy_spaghetti_pause", "pygmy_start_photo"):
-        return tool_set_print_option({"printer": alias, "option": action[4:], "enabled": value,
-                                      "idempotency_key": key})
-    if action == "clear_errors":
-        return tool_clear_errors({"printer": alias, "idempotency_key": key})
-    if action == "dismiss_spaghetti":
-        return tool_dismiss_spaghetti({"printer": alias})
-    if action.startswith("read_"):
-        return tool_read_filament({"printer": alias, "slot": value, "idempotency_key": key})
-    if action in ("dry_start", "dry_stop"):
-        args = {"printer": alias, "unit": value["letter"], "action": action[4:], "idempotency_key": key}
-        args.update({k: value[k] for k in ("temp", "hours") if k in value})
-        return tool_ams_dry(args)
-    if action == "plate_detection":
-        payload = {"xcam": {"command": "xcam_control_set", "module_name": "buildplate_marker_detector",
-                            "control": bool(value), "print_halt": True}}
-        if not link_of(alias).publish(with_sequence(payload)):
-            raise ToolError("Comando non partito")
-        return
-    raise ToolError(f"Home Assistant may not send the action '{action}'")
-
-
-HA_MODES = ("off", "integration", "mqtt")
-HA_MQTT_KEYS = ("ha_mode", "ha_mqtt_host", "ha_mqtt_port", "ha_mqtt_user", "ha_mqtt_password")
-_INSTANCE = []  # fallback when there is no database
-
-
-def _ha_rows():
-    """The Home Assistant settings (printer='*'). First run (or an older install): ha_mode is derived from the old
-    MQTT switch / PYGMY_HA_MQTT_* env, the old switch rows are dropped."""
-    env = os.environ
-    seed = {"ha_mode": "mqtt" if env.get("PYGMY_HA_MQTT_HOST") else "integration", "ha_mqtt_host": env.get("PYGMY_HA_MQTT_HOST", ""),
-            "ha_mqtt_port": env.get("PYGMY_HA_MQTT_PORT", "1883"), "ha_mqtt_user": env.get("PYGMY_HA_MQTT_USER", ""),
-            "ha_mqtt_password": env.get("PYGMY_HA_MQTT_PASSWORD", "")}
-    if DB is None:  # no database (control mode off): the env is the only source
-        return seed
-    rows = dict(DB.execute("SELECT key, value FROM settings WHERE printer='*' AND (key LIKE 'ha_mqtt_%' OR key='ha_mode')").fetchall())
-    if "ha_mode" not in rows:
-        if rows.get("ha_mqtt_on") == "1":
-            seed["ha_mode"] = "mqtt"
-        elif "ha_mqtt_on" in rows:
-            seed["ha_mode"] = "integration"
-        for key, value in {**seed, **rows}.items():
-            if key not in ("ha_mqtt_on", "ha_mqtt_announce"):
-                DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', ?, ?)", (key, value))
-        DB.execute("DELETE FROM settings WHERE printer='*' AND key IN ('ha_mqtt_on', 'ha_mqtt_announce')")
-        DB.commit()
-        rows = {**rows, "ha_mode": seed["ha_mode"]}
-    return {**seed, **{k: v for k, v in rows.items() if k in seed}}
-
-
-def ha_mode():
-    mode = _ha_rows()["ha_mode"]
-    return mode if mode in HA_MODES else "integration"
-
-
-def instance_id():
-    """16 hex chars naming this Pygmy install, kept in settings."""
-    if DB is None:
-        if not _INSTANCE:
-            _INSTANCE.append(secrets.token_hex(8))
-        return _INSTANCE[0]
-    row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='instance_id'").fetchone()
-    if row:
-        return row[0]
-    value = secrets.token_hex(8)
-    DB.execute("INSERT OR IGNORE INTO settings VALUES ('*', 'instance_id', ?)", (value,))
-    DB.commit()
-    return DB.execute("SELECT value FROM settings WHERE printer='*' AND key='instance_id'").fetchone()[0]
-
-
-def ha_refusal():
-    """Why /ha/* is closed in the current mode, or None."""
-    mode = ha_mode()
-    if mode == "mqtt":
-        return "Home Assistant is set to MQTT in Pygmy settings"
-    if mode == "off":
-        return "Home Assistant is off in Pygmy settings"
-    return None
-
-
-def _ha_port(text):
-    try:
-        port = int(text)
-    except (TypeError, ValueError):
-        return None
-    return port if 0 < port < 65536 else None
-
-
-def _ha_missing(cfg):
-    """Why the broker settings cannot be used, or None."""
-    if not cfg["ha_mqtt_host"]:
-        return "enter the broker host"
-    if _ha_port(cfg["ha_mqtt_port"]) is None:
-        return "the port must be a number between 1 and 65535"
-    if bool(cfg["ha_mqtt_user"]) != bool(cfg["ha_mqtt_password"]):  # both empty = an anonymous broker
-        return "set both the broker user and password, or neither"
-    return None
-
-
-def ha_mqtt_get():
-    cfg = _ha_rows()
-    return {"mode": ha_mode(), "host": cfg["ha_mqtt_host"], "port": _ha_port(cfg["ha_mqtt_port"]) or 1883,
-            "user": cfg["ha_mqtt_user"], "password_set": bool(cfg["ha_mqtt_password"])}
-
-
-ANNOUNCER = announce.Announcer()
-
-
-def _announce_for(mode):
-    """mDNS announce only while the mode is integration; a failure is logged, never raised."""
-    try:
-        if mode != "integration" or "port" not in CFG or not DB_PATH:  # no port = not serving (unit tests); no database = no pairing
-            ANNOUNCER.stop()
-            return
-        bind = urllib.parse.urlsplit(CFG.get("local_url", "")).hostname or "0.0.0.0"
-        why = ANNOUNCER.start(bind, CFG["port"], instance_id())
-    except Exception as err:
-        why = f"could not announce on the network: {err}"
-    if why:
-        print(f"ha: {why}", file=sys.stderr, flush=True)
-
-
-def on_ha_mode(mode, **connect):
-    """Make the transports match the mode (mDNS announcer and MQTT). Returns why MQTT is not connected, or None."""
-    _announce_for(mode)
-    if HA is None:
-        return "the Home Assistant bridge is not running" if mode == "mqtt" else None
-    if mode != "mqtt":
-        HA.disconnect_mqtt(clear=True)
-        return None
-    cfg = _ha_rows()
-    error = _ha_missing(cfg)
-    if error:
-        HA.disconnect_mqtt()  # never keep talking to the previous broker
-        return error
-    try:
-        return HA.connect_mqtt(cfg["ha_mqtt_host"], int(cfg["ha_mqtt_port"]), cfg["ha_mqtt_user"], cfg["ha_mqtt_password"], **connect)
-    except Exception as err:
-        return f"could not start MQTT: {err}"
-
-
-def ha_mqtt_set(args):
-    """Save the mode and broker fields and apply the mode live. Returns the settings plus "error" (why MQTT is not connected, or None).
-    The fields are always saved, even when the broker cannot be reached: the user sees what he typed and the reason."""
-    if "mode" in args and args["mode"] not in HA_MODES:
-        return {**ha_mqtt_get(), "error": "mode must be off, integration or mqtt"}
-    cfg = _ha_rows()
-    for key, name in (("ha_mqtt_host", "host"), ("ha_mqtt_user", "user")):
-        if name in args:
-            cfg[key] = str(args[name] or "").strip()
-    if "port" in args:
-        cfg["ha_mqtt_port"] = str(args["port"] or "1883").strip()
-    if args.get("clear_password") is True:
-        cfg["ha_mqtt_password"] = ""
-    elif args.get("password"):
-        cfg["ha_mqtt_password"] = str(args["password"])
-    if "mode" in args:
-        cfg["ha_mode"] = args["mode"]
-    elif cfg["ha_mode"] not in HA_MODES:
-        cfg["ha_mode"] = "integration"
-    if DB is not None:
-        for key in HA_MQTT_KEYS:
-            DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', ?, ?)", (key, cfg[key]))
-        DB.commit()
-    error = on_ha_mode(cfg["ha_mode"])
-    return {**ha_mqtt_get(), "error": error}
-
-
 def start_ha():
-    """Always build the HA bridge (topic store); MQTT only when the mode is mqtt with a usable broker."""
-    env = os.environ
-    from ha_mqtt import HaBridge
-    names = parse_pairs(env["PYGMY_HA_NAMES"]) if env.get("PYGMY_HA_NAMES") else {}
-    names = {**{alias: entry.get("name") for alias, entry in onboard.load_store(store_path()).items()}, **names}
-
-    def snapshot(alias):
-        try:
-            return feed_of(alias).latest(max_age_s=10.0)
-        except Exception:  # (ToolError, camera.CameraError) and the rest: a photo is a bonus
-            return None
-
     global HA
-    cfg = _ha_rows()
-    HA = HaBridge(None, 1883, cfg["ha_mqtt_user"], cfg["ha_mqtt_password"], list(CFG["printers"]),
-                  ha_status, ha_action, names, env.get("PYGMY_HA_LANG", "en"),
-                  snapshot=snapshot, profile=profile_of, ams_drying=lambda alias: onboard.ams_drying(model_code(alias)),
-                  shared=ha_shared, ams_store=(_ams_map_load, _ams_map_save) if DB is not None else None,
-                  accessories=lambda alias: [a for a in accessories_load() if a["printer"] == alias])
-    HA.start()
-    why = on_ha_mode(ha_mode(), wait=0)
-    if why:
-        print(f"ha: MQTT stays off: {why}", file=sys.stderr, flush=True)
+    ha_bridge.start_ha(APP)
+    HA = APP.ha
 
 
 def tool_devices(name, args):
@@ -5486,6 +5300,11 @@ def tool_devices(name, args):
         db.close()
 
 
+for _name in ("device_list", "device_add", "device_remove", "device_cancel"):
+    tool(_name, "", control=True, app_only=True)(lambda args, name=_name: tool_devices(name, args))
+
+
+@tool("pair_requests", "", {"required": []}, control=True, app_only=True)
 def tool_pair_requests(args):
     if not DB_PATH:
         return as_text([])
@@ -5496,6 +5315,7 @@ def tool_pair_requests(args):
         db.close()
 
 
+@tool("pair_answer", "", {"required": []}, control=True, app_only=True)
 def tool_pair_answer(args):
     if not DB_PATH:
         raise ToolError("devices need Pygmy in control mode")
@@ -5521,6 +5341,10 @@ def tool_notify(name, args):
         db.close()
 
 
+for _name in ("notify_get", "notify_set", "push_subscribe", "push_remove", "notify_test"):
+    tool(_name, "", control=True, app_only=True)(lambda args, name=_name: tool_notify(name, args))
+
+
 def start_notify():
     """Pygmy's own alerts (Web Push, Telegram): they need state.db for settings and subscriptions."""
     global NOTIFIER
@@ -5528,12 +5352,12 @@ def start_notify():
         return
     def name(alias):
         return (onboard.load_store(store_path()).get(alias) or {}).get("name")
-    NOTIFIER = notify.Notifier(DB_PATH, lambda: list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
-                               name, os.environ.get("PYGMY_HA_LANG", "en"), os.environ.get("PYGMY_PUBLIC_URL", ""),
-                               # /photo/ needs no token (unguessable id), so the phone opens the push image itself,
-                               # on the same public base the notification already uses.
-                               photo=lambda alias: latest_frame(alias, 10.0),
-                               photo_url=lambda jpeg: store_photo(jpeg, os.environ.get("PYGMY_PUBLIC_URL") or None))
+    NOTIFIER = APP.notifier = notify.Notifier(DB_PATH, lambda: list(CFG["printers"]), lambda alias: status_dict({"printer": alias}),
+                                              name, os.environ.get("PYGMY_HA_LANG", "en"), os.environ.get("PYGMY_PUBLIC_URL", ""),
+                                              # /photo/ needs no token (unguessable id), so the phone opens the push image itself,
+                                              # on the same public base the notification already uses.
+                                              photo=lambda alias: latest_frame(alias, 10.0),
+                                              photo_url=lambda jpeg: store_photo(jpeg, os.environ.get("PYGMY_PUBLIC_URL") or None))
     NOTIFIER.start()
 
 
@@ -5553,7 +5377,7 @@ def start_links():
 
 # --- Printers added from the app (spec 2026-11-12-add-printer). Access codes never leave this section. ---
 
-HA = None
+HA = APP.ha
 ADD_LOCK = threading.Lock()
 REASONS = {"unreachable": "Printer unreachable: check the IP", "not a Bambu printer": "This device does not answer like a supported printer",
            "wrong access code": "Wrong access code: check it on the printer screen", "no report": "The printer answered but sent no data: check LAN-only and Developer Mode",
@@ -5616,8 +5440,8 @@ def add_link(alias, entry, der=None):
                                       light=entry.get("light"))
         CFG.setdefault("printers", {}).setdefault(alias, f"app:{alias}")
         LINKS[alias].start()
-        if HA is not None:
-            HA.add_alias(alias, entry.get("name"))
+        if APP.ha is not None:
+            APP.ha.add_alias(alias, entry.get("name"))
         return
     if der is not None:  # Pin the certificate the probe just checked.
         check_fingerprint(str(fingerprint_dir()), alias, der)
@@ -5626,8 +5450,8 @@ def add_link(alias, entry, der=None):
     CFG.setdefault("printers", {}).setdefault(alias, f"app:{alias}")  # unique: photo and light look the printer up by it
     LINKS[alias].start()
     register_stream(alias, entry)
-    if HA is not None:
-        HA.add_alias(alias, entry.get("name"))
+    if APP.ha is not None:
+        APP.ha.add_alias(alias, entry.get("name"))
 
 
 def drop_link(alias):
@@ -5688,6 +5512,7 @@ def app_names_models():
              for alias, e in store.items()})
 
 
+@tool("discover_printers", "", control=True, app_only=True)
 def tool_discover_printers(args):
     managed = {link.serial for link in LINKS.values()}
     rows = [{**p, "brand": "Bambu Lab", "model_name": onboard.model_name(p["model"]), "supported": onboard.supported(p["model"]),
@@ -5702,6 +5527,7 @@ def tool_discover_printers(args):
     return as_text({"printers": rows, "klipper_models": onboard.klipper_models()})
 
 
+@tool("identify_printer", "", control=True, app_only=True)
 def tool_identify_printer(args):
     """What answers at a typed IP: Moonraker (Klipper) or else a printer that wants an access code."""
     host = (args.get("ip") or "").strip()
@@ -5775,6 +5601,7 @@ def add_klipper(args, alias):
     return as_text({"printer": alias, "model_name": entry.get("label") or onboard.model_name(model)})
 
 
+@tool("add_printer", "", control=True, app_only=True)
 def tool_add_printer(args):
     try:
         code = None if args.get("kind") == "klipper" else onboard.clean_code(args.get("access_code"))
@@ -5818,6 +5645,7 @@ def app_added(alias):
     return store
 
 
+@tool("set_access_code", "", control=True, app_only=True)
 def tool_set_access_code(args):
     alias = args["printer"]
     try:
@@ -5838,6 +5666,7 @@ def tool_set_access_code(args):
     return as_text({"ok": True})
 
 
+@tool("remove_printer", "", control=True, app_only=True)
 def tool_remove_printer(args):
     alias = args["printer"]
     with ADD_LOCK:
@@ -5847,15 +5676,9 @@ def tool_remove_printer(args):
         drop_link(alias)
         go2rtc.remove_stream(alias)
         CFG.get("printers", {}).pop(alias, None)
-        if HA is not None:  # before the accessories go, so their sensors are cleared too
-            HA.remove_alias(alias)
-        gone = [a for a in accessories_load() if a["printer"] == alias]
-        if gone:
-            accessories_save([a for a in accessories_load() if a["printer"] != alias])
-            with ACC.lock:
-                for a in gone:
-                    ACC.states.pop(a["entity_id"], None)
-                    ACC.errors.pop(a["id"], None)
+        if APP.ha is not None:  # before the accessories go, so their sensors are cleared too
+            APP.ha.remove_alias(alias)
+        accessories_forget(alias)
         for f in fingerprint_dir().glob(f"{alias}*"):
             if f.name in (alias, f"{alias}-cam", f"{alias}-ftp"):
                 f.unlink()
@@ -5863,19 +5686,7 @@ def tool_remove_printer(args):
     return as_text({"ok": True})
 
 
-def tool_set_ha_share(args):
-    """Share a printer with Home Assistant or keep it out (printer Options)."""
-    printer_id(args)
-    on = args.get("on")
-    if type(on) is not bool:
-        raise ToolError("on deve essere true o false")
-    with DB:
-        DB.execute("INSERT OR REPLACE INTO settings VALUES (?, 'ha_share', ?)", (args["printer"], "on" if on else "off"))
-    if HA is not None:
-        HA.apply_share(args["printer"])
-    return as_text({"printer": args["printer"], "ha_share": on})
-
-
+@tool("set_expert", "", control=True, app_only=True)
 def tool_set_expert(args):
     """Expert mode is opt-in per device: refused while the model has not been tested by hand."""
     printer_id(args)
@@ -5885,6 +5696,7 @@ def tool_set_expert(args):
     return as_text({"expert": enabled})
 
 
+@tool("camera_urls", "", control=True, app_only=True)
 def tool_camera_urls(args):
     """Where this printer's camera can be watched from: RTSP for Home Assistant."""
     alias = args["printer"]
@@ -5898,527 +5710,7 @@ def tool_camera_urls(args):
     return as_text({"rtsp": rtsp, "kind": onboard.camera_kind(model_code(alias))})
 
 
-DRYER_WAITING = "Waiting for Home Assistant: update the Pygmy integration to 0.2.8 if this stays"
-DRYER_PARTS = "Pygmy drives only its heater, timer and start switch"
-ACC_NEED_INTEGRATION = "Accessories need the Home Assistant integration: set Home Assistant to Integration in Settings"
-ACC_NOT_CONNECTED = "Home Assistant isn't connected: pair it in Settings"
-ACC_SEEN_S, ACC_COMMAND_S, ACC_LIST_S = 15, 30, 60  # integration poll freshness, command pickup, picker answer age
-
-
-class AccessoryLink:
-    """In-memory side of the accessories: what the integration last reported and what the app asked it to do."""
-
-    def __init__(self, clock=time.time):
-        self.clock = clock
-        self.lock = threading.RLock()
-        self.states = {}      # entity_id -> state dict, or None when Home Assistant no longer has it
-        self.entities = {}    # domain -> (time, [{"entity_id", "name"[, "device_id"]}]) for the picker
-        self.want = set()     # domains the picker waits for
-        self.queue = []       # (time, command) not yet delivered
-        self.sent = {}        # command id -> (time, command) delivered, no result yet
-        self.errors = {}      # accessory id -> last command refusal
-        self.seen = None      # time of the last snapshot poll
-        self.unit = "°C"
-
-    def post(self, body):
-        """Take one POST /ha/accessories body; raise ValueError saying what is wrong with it."""
-        if not isinstance(body, dict):
-            raise ValueError("body must be a JSON object")
-        states, entities, results = body.get("states") or {}, body.get("entities") or {}, body.get("results") or []
-        if not isinstance(states, dict) or not all(v is None or isinstance(v, dict) for v in states.values()):
-            raise ValueError("states must map entity ids to objects or null")
-        if not isinstance(entities, dict) or not all(
-                isinstance(v, list) and all(isinstance(e, dict) and isinstance(e.get("entity_id"), str) for e in v)
-                for v in entities.values()):
-            raise ValueError("entities must map domains to lists of {entity_id, name}")
-        if not isinstance(results, list) or not all(isinstance(r, dict) and isinstance(r.get("id"), str) for r in results):
-            raise ValueError("results must be a list of {id, error}")
-        with self.lock:
-            now = self.clock()
-            if isinstance(body.get("unit"), str):
-                self.unit = body["unit"]
-            self.states.update(states)
-            for domain, items in entities.items():
-                self.entities[domain] = (now, items)
-                self.want.discard(domain)
-            by_entity = {a["entity_id"]: a["id"] for a in accessories_load()}
-            for res in results:
-                cmd = self.sent.pop(res["id"], (0, {}))[1]
-                if res.get("error") and cmd.get("entity_id") in by_entity:
-                    self.errors[by_entity[cmd["entity_id"]]] = f"Home Assistant refused: {res['error']}"
-
-    def expire(self):
-        """Commands nobody picked up or answered within 30 s become that accessory's error."""
-        with self.lock:
-            now = self.clock()
-            late = [cmd for t, cmd in self.queue if now - t > ACC_COMMAND_S]
-            late += [cmd for t, cmd in self.sent.values() if now - t > ACC_COMMAND_S]
-            if not late:
-                return
-            self.queue = [(t, c) for t, c in self.queue if now - t <= ACC_COMMAND_S]
-            self.sent = {k: v for k, v in self.sent.items() if now - v[0] <= ACC_COMMAND_S}
-            by_entity = {a["entity_id"]: a["id"] for a in accessories_load()}
-            for cmd in late:
-                if cmd["entity_id"] in by_entity:
-                    self.errors[by_entity[cmd["entity_id"]]] = (
-                        f"Home Assistant didn't pick up the command in {ACC_COMMAND_S} s: nothing was resent")
-
-
-ACC = AccessoryLink()
-
-
-def accessories_load():
-    try:
-        row = DB.execute("SELECT value FROM settings WHERE printer='*' AND key='accessories'").fetchone()
-        items = json.loads(row[0]) if row else []
-    except (AttributeError, sqlite3.Error, ValueError):
-        return []
-    return [a for a in items if isinstance(a, dict)] if isinstance(items, list) else []
-
-
-def accessories_save(items):
-    with DB:
-        DB.execute("INSERT OR REPLACE INTO settings VALUES ('*', 'accessories', ?)", (json.dumps(items),))
-
-
-def accessories_down():
-    """The `accessories` key of a snapshot reply: what to watch, what the picker waits for, commands to run; or None."""
-    with ACC.lock:
-        ACC.seen = ACC.clock()
-        ACC.expire()
-        items = accessories_load()
-        out = {}
-        watch = [a["entity_id"] for a in items if not a.get("device_id") and a["kind"] != "dryer"]
-        controllers = [{"entity_id": a["entity_id"], "device_id": a["device_id"]}
-                       for a in items if a["kind"] == "heater" and a.get("device_id")]
-        dryers = [{"entity_id": a["entity_id"], "device_id": a.get("device_id")} for a in items if a["kind"] == "dryer"]
-        for key, value in (("watch", watch), ("controllers", controllers), ("dryers", dryers), ("list", sorted(ACC.want))):
-            if value:
-                out[key] = value
-        if ACC.queue:
-            out["commands"] = [cmd for _t, cmd in ACC.queue]
-            for t, cmd in ACC.queue:
-                ACC.sent[cmd["id"]] = (ACC.clock(), cmd)
-            ACC.queue = []
-        return out or None
-
-
-def dryer_bays(state):
-    """The bays of a dryer state as normalized views (spec `bays` item); suggest and slot are filled by the caller."""
-    block = (state or {}).get("dryer")
-    out = []
-    unit = ACC.unit
-    for raw in (block.get("bays") if isinstance(block, dict) else None) or []:
-        if not isinstance(raw, dict) or type(raw.get("bay")) is not int:
-            continue
-        mode = raw.get("state")
-        drying = mode not in (None, "off", "unavailable", "unknown")
-        target, humidity, left = raw.get("target"), raw.get("humidity"), raw.get("left_s")
-        if mode == "unavailable":
-            text = "Unavailable"
-        elif drying:
-            parts = [f"Drying at {target:g} {unit}" if isinstance(target, (int, float)) else "Drying",
-                     _left_text(left), f"{humidity:g} %" if isinstance(humidity, (int, float)) else None]
-            text = " · ".join(p for p in parts if p)
-        else:
-            text = "Off"
-        out.append({"bay": raw["bay"], "slot": None, "text": text, "current": raw.get("temp"), "target": target,
-                    "min": raw.get("min"), "max": raw.get("max"), "humidity": humidity, "left_s": left, "drying": drying,
-                    "has_timer": raw.get("hours_min") is not None and raw.get("hours_max") is not None,
-                    "hours_min": raw.get("hours_min"), "hours_max": raw.get("hours_max"), "suggest": None})
-    return sorted(out, key=lambda b: b["bay"])
-
-
-def raw_status_of(alias):
-    try:
-        return read_status(alias)
-    except Exception:  # a printer that does not answer: no AMS to suggest from, the card still works
-        return {}
-
-
-def accessory_link_reason():
-    """Why accessories cannot talk to Home Assistant right now (mode, or no integration poll for 15 s), or None."""
-    if ha_mode() != "integration":
-        return ACC_NEED_INTEGRATION
-    with ACC.lock:
-        if ACC.seen is None or ACC.clock() - ACC.seen > ACC_SEEN_S:
-            return ACC_NOT_CONNECTED
-    return None
-
-
-def accessory_reason(acc):
-    """Why this accessory cannot be used right now, or None."""
-    down = accessory_link_reason()
-    if down:
-        return down
-    with ACC.lock:
-        if acc["entity_id"] in ACC.states:
-            state = ACC.states[acc["entity_id"]]
-            if state is None:
-                return f"{acc['name']} is no longer in Home Assistant"
-            if state.get("state") == "unavailable":
-                return f"{acc['name']} is unavailable in Home Assistant"
-            elif acc["kind"] == "dryer" and not isinstance(state.get("dryer"), dict):
-                return DRYER_WAITING
-        else:
-            return DRYER_WAITING if acc["kind"] == "dryer" else \
-                "Waiting for Home Assistant: update the Pygmy integration to 0.2.6 if this stays"
-    return None
-
-
-def power_state(alias):
-    """'on' or 'off' from the printer's power relay in Home Assistant; 'unknown' without one, or when HA cannot say."""
-    acc = next((a for a in accessories_load() if a["kind"] == "power" and a["printer"] == alias), None)
-    if acc is None or accessory_link_reason():
-        return "unknown"
-    ACC.expire()
-    with ACC.lock:
-        state = (ACC.states.get(acc["entity_id"]) or {}).get("state")
-    return state if state in ("on", "off") else "unknown"
-
-
-def accessory_view(acc, raw=None):
-    ACC.expire()
-    with ACC.lock:
-        state = ACC.states.get(acc["entity_id"])
-        error = ACC.errors.get(acc["id"])
-        unit = ACC.unit
-    attrs = (state or {}).get("attributes") or {}
-    view = {"id": acc["id"], "kind": acc["kind"], "name": acc["name"], "entity_id": acc["entity_id"],
-            "state": (state or {}).get("state"), "text": "", "current": None, "target": None, "min": None, "max": None,
-            "presets": [], "speed": None, "can_speed": False, "reason": accessory_reason(acc), "error": error}
-    if acc["kind"] == "dryer":
-        bays = dryer_bays(state)
-        if bays:
-            dryer_fill(acc, bays, raw if raw is not None else raw_status_of(acc["printer"]))
-        view.update({"ams": acc.get("ams"), "per_bay": dryer_per_bay(bays), "bays": bays})
-        if bays and not (state or {}).get("state") == "unavailable":
-            view["text"] = dryer_text(bays)
-    if not state:
-        return view
-    if state.get("state") == "unavailable":
-        view["text"] = "Unavailable"
-    elif acc["kind"] == "dryer":
-        pass
-    elif acc["kind"] == "heater":
-        heater = heater_view(state)
-        view.update({k: heater[k] for k in ("current", "target", "min", "max", "presets")})
-        if heater["heating"]:
-            view["text"] = f"Heating to {heater['target']:g} {unit}" if heater["target"] is not None else "On"
-        else:
-            view["text"] = "Off"
-    else:
-        view["text"] = "On" if state.get("state") == "on" else "Off"
-        if acc["kind"] == "fan":
-            view["speed"] = attrs.get("percentage")
-            view["can_speed"] = bool((attrs.get("supported_features") or 0) & 1)
-    return view
-
-
-def _acc_find(acc_id):
-    for acc in accessories_load():
-        if acc["id"] == acc_id:
-            return acc
-    raise ToolError("No such accessory")
-
-
-def dryer_devices():
-    """device_id -> accessory name of every stored filament dryer that has a device."""
-    return {a["device_id"]: a["name"] for a in accessories_load() if a.get("kind") == "dryer" and a.get("device_id")}
-
-
-def ams_link_check(printer, ams, own_id=None):
-    """The AMS unit letter a dryer of this printer may feed (None = unlinked); ToolError saying why not."""
-    if ams in (None, ""):
-        return None
-    if not isinstance(ams, str):
-        raise ToolError("ams must be an AMS unit like A, or null")
-    letter = ams.strip().upper()
-    raw = read_status(printer)
-    if letter not in [u["unit"] for u in onboard.ams_units(raw.get("ams"), None, raw.get("ams_exist_bits"))]:
-        raise ToolError(f"This printer has no AMS {letter}")
-    for other in accessories_load():
-        if other["kind"] == "dryer" and other["printer"] == printer and other.get("ams") == letter and other["id"] != own_id:
-            raise ToolError(f"AMS {letter} is already fed by {other['name']}")
-    return letter
-
-
-def tool_accessory_link(args):
-    """Change which AMS unit a filament dryer feeds (null = none)."""
-    acc = _acc_find(args.get("id"))
-    if acc["kind"] != "dryer":
-        raise ToolError(f"{acc['name']} is not a filament dryer")
-    letter = ams_link_check(acc["printer"], args.get("ams"), acc["id"])
-    acc = {**acc, "ams": letter}
-    accessories_save([acc if a["id"] == acc["id"] else a for a in accessories_load()])
-    return as_text(accessory_view(acc))
-
-
-def tool_accessory_entities(args):
-    """The Home Assistant entities a picker can offer for a kind; {"waiting": true} until the integration answers."""
-    kind = args.get("kind")
-    if kind not in KINDS:
-        raise ToolError("kind must be one of: " + ", ".join(KINDS))
-    down = accessory_link_reason()
-    if down:
-        raise ToolError(down)
-    domains = KINDS[kind]
-    with ACC.lock:
-        now = ACC.clock()
-        stale = [d for d in domains if d not in ACC.entities or now - ACC.entities[d][0] > ACC_LIST_S]
-        if stale:
-            ACC.want.update(stale)
-            return as_text({"waiting": True})
-        found = [e for d in domains for e in ACC.entities[d][1]]
-    if kind == "dryer":
-        found = [{k: v for k, v in e.items() if k != "members"} for e in found]
-    else:  # the parts of a dryer device are never offered as a fan, switch, light or heater
-        found = [e for e in found if not e.get("device_id") or e["device_id"] not in dryer_devices()]
-    if not found:
-        raise ToolError("Home Assistant has no climate entities to use as a filament dryer (climate.*)" if kind == "dryer"
-                        else f"Home Assistant has no {kind} entities ({', '.join(d + '.*' for d in domains if d != 'controller')})")
-    return as_text({"entities": found})
-
-
-def tool_accessory_add(args):
-    kind, entity = args.get("kind"), args.get("entity_id")
-    if kind not in KINDS:
-        raise ToolError("kind must be one of: " + ", ".join(KINDS))
-    if not isinstance(entity, str) or "." not in entity:
-        raise ToolError("entity_id must be a Home Assistant entity id like fan.lab")
-    if args.get("room") is True:
-        owner = "room"
-        if kind == "heater":
-            raise ToolError("A chamber heater belongs to one printer, not the room: add it from that printer's Options")
-        if kind == "dryer":
-            raise ToolError("A filament dryer belongs to one printer, not the room: add it from that printer's Options")
-        if kind == "power":
-            raise ToolError("A printer's power relay belongs to one printer, not the room: add it from that printer's Options")
-    else:
-        printer_id(args)
-        owner = args["printer"]
-    if kind == "power" and any(a["kind"] == "power" and a["printer"] == owner for a in accessories_load()):
-        raise ToolError(f"{owner} already has a power relay: remove it first")
-    domain, device_id, name, members, listed = entity.split(".")[0], None, None, [], False
-    held = dryer_devices()
-    for stored in accessories_load():
-        if kind != "dryer" and stored["kind"] == "dryer" and entity in (stored.get("members") or []):
-            raise ToolError(f"{entity} belongs to the filament dryer {stored['name']}: {DRYER_PARTS}")
-    with ACC.lock:
-        for dom, (_t, found) in ACC.entities.items():
-            for item in found:
-                if item.get("entity_id") != entity:
-                    continue
-                if kind != "dryer" and item.get("device_id") in held:
-                    raise ToolError(f"{entity} belongs to the filament dryer {held[item['device_id']]}: {DRYER_PARTS}")
-                if dom in KINDS[kind]:
-                    listed = True
-                    name = item.get("name")
-                    device_id = item.get("device_id") if dom in ("controller", "dryer") else None
-                    members = item.get("members") or [] if dom == "dryer" else []
-                    if dom == "controller" and not device_id:
-                        raise ToolError(f"{entity} has no device in Home Assistant")
-    if kind == "dryer":
-        if domain != "climate":
-            raise ToolError(f"{entity} is not a climate entity: pick the filament dryer from the list")
-        if not listed:
-            raise ToolError(f"{entity} is not in Home Assistant's filament dryer list: pick the dryer from the list")
-    elif domain not in KINDS[kind] and not device_id:
-        raise ToolError(f"{entity} is not a {'/'.join(d for d in KINDS[kind] if d != 'controller')} entity"
-                        + (": pick the controller device from the list" if kind == "heater" else ""))
-    items = accessories_load()
-    for item in items:
-        if item["entity_id"] == entity:
-            raise ToolError(f"{entity} is already an accessory of {item['printer']}")
-        if kind == "dryer" and item["entity_id"] in members:
-            raise ToolError(f"{item['entity_id']} on this device is already the accessory {item['name']} "
-                            f"of {item['printer']}: remove it first")
-    given = args.get("name")
-    name = given.strip() if isinstance(given, str) and given.strip() else (name or entity)
-    acc = {"id": secrets.token_hex(3), "printer": owner, "kind": kind, "entity_id": entity, "device_id": device_id, "name": name}
-    if kind == "dryer":
-        acc["ams"] = ams_link_check(owner, args.get("ams"))
-        acc["members"] = [m for m in members if isinstance(m, str)]
-    accessories_save(items + [acc])
-    if owner != "room" and HA is not None:
-        HA.refresh_discovery(owner)
-    return as_text(accessory_view(acc))
-
-
-def tool_accessory_rename(args):
-    name = args.get("name")
-    if not isinstance(name, str) or not name.strip():
-        raise ToolError("name must not be empty")
-    acc = _acc_find(args.get("id"))
-    accessories_save([{**a, "name": name.strip()} if a["id"] == acc["id"] else a for a in accessories_load()])
-    if acc["printer"] != "room" and HA is not None:
-        HA.refresh_discovery(acc["printer"])
-    return as_text({"ok": True})
-
-
-def tool_accessory_remove(args):
-    acc = _acc_find(args.get("id"))
-    accessories_save([a for a in accessories_load() if a["id"] != acc["id"]])
-    with ACC.lock:
-        ACC.states.pop(acc["entity_id"], None)
-        ACC.errors.pop(acc["id"], None)
-    if acc["printer"] != "room" and HA is not None:
-        HA.drop_accessory(acc["printer"], acc["id"])
-    return as_text({"ok": True})
-
-
-def dryer_command_value(acc, action, value):
-    """The checked {temp, hours?, bay?, rh?} for a dryer dry/off; ToolError saying why not."""
-    name = acc["name"]
-    with ACC.lock:
-        state = ACC.states.get(acc["entity_id"])
-    bays = dryer_bays(state)
-    if not bays:
-        raise ToolError(accessory_reason(acc) or DRYER_WAITING)
-    value = {} if value is None else value
-    if not isinstance(value, dict):
-        raise ToolError(f"{action} needs a value like {{\"temp\": 55, \"hours\": 6}}")
-    per_bay = dryer_per_bay(bays)
-    if per_bay and "bay" not in value:
-        raise ToolError(f"{name} has bays {bays[0]['bay']}–{bays[-1]['bay']}: say which one")
-    number = value.get("bay", 1)
-    first, last = bays[0]["bay"], bays[-1]["bay"]
-    bay = next((b for b in bays if b["bay"] == number and type(number) is int), None)
-    if bay is None:
-        raise ToolError(f"{name} has bays {first}–{last}" if per_bay else f"{name} has one bay")
-    where = f"{name} bay {number}" if per_bay else name
-    out = {"bay": number} if per_bay else {}
-    if action == "off":
-        return out
-    temp, hours, rh = value.get("temp"), value.get("hours"), value.get("rh")
-    if temp is None:  # one tap: the suggestion for what the bay feeds
-        if not acc.get("ams"):
-            raise ToolError(f"{name} feeds no AMS: set the temperature and hours")
-        slots = ams_slots_of(read_status(acc["printer"]), acc["ams"])
-        if slots is None:
-            raise ToolError(f"This printer has no AMS {acc['ams']}")
-        if per_bay and not 0 < number <= len(slots):
-            raise ToolError(f"AMS {acc['ams']} has no slot {number}")
-        mats, _slot, text = dryer_bay_source(slots, number, per_bay, acc["ams"])
-        if not mats:
-            raise ToolError(f"{text} is empty: nothing to dry")
-        found = dryer_suggest(mats, bay["min"], bay["max"], text)
-        if found is None:
-            raise ToolError(f"No drying profile for {next(m for m in mats if dry_profile(m) is None)}: "
-                            "set the temperature and hours")
-        temp = found["temp"]
-        hours = found["hours"] if hours is None and bay["has_timer"] else hours
-        rh = found["rh"] if rh is None else rh
-    low, high = bay["min"], bay["max"]
-    cap = max(p[1] for p in DRY_PROFILES)
-    if not _is_number(temp) or temp != temp or temp in (float("inf"), float("-inf")):
-        raise ToolError(f"{where} needs a temperature in {ACC.unit}")
-    if (low is not None and temp < low) or (high is not None and temp > high):
-        raise ToolError(f"{where} takes {low:g}–{high:g} {ACC.unit}" if None not in (low, high)
-                        else f"{where} cannot dry at {temp:g} {ACC.unit}")
-    if high is None and temp > cap:
-        raise ToolError(f"{where} takes up to {cap} {ACC.unit}")
-    out["temp"] = temp
-    if hours is not None:
-        if not bay["has_timer"]:
-            raise ToolError(f"{name} has no timer in Home Assistant: it dries until you press Stop")
-        if not _is_number(hours) or not bay["hours_min"] <= hours <= bay["hours_max"]:
-            raise ToolError(f"{where}'s timer takes {bay['hours_min']:g}–{bay['hours_max']:g} h")
-        out["hours"] = hours
-    if rh is not None:
-        if type(rh) is not int or not 0 <= rh <= 100:
-            raise ToolError(f"{where}'s target humidity takes 0–100 %")
-        out["rh"] = rh
-    return out
-
-
-def tool_accessory_command(args):
-    acc = _acc_find(args.get("id"))
-    action, value = args.get("action"), args.get("value")
-    down = accessory_link_reason()
-    if down:
-        raise ToolError(down)
-    if action not in ACC_ACTIONS[acc["kind"]]:
-        raise ToolError(f"{acc['name']} takes: {', '.join(ACC_ACTIONS[acc['kind']])}")
-    if acc["kind"] == "dryer":
-        value = dryer_command_value(acc, action, value)
-    if action in ("heat", "speed"):
-        if type(value) not in (int, float):
-            raise ToolError(f"{action} needs a number")
-    if action == "heat":
-        with ACC.lock:
-            view = heater_view(ACC.states.get(acc["entity_id"]))
-        low, high = view["min"], view["max"]
-        if (low is not None and value < low) or (high is not None and value > high):
-            raise ToolError(f"{acc['name']} takes {low:g}–{high:g} {ACC.unit}" if None not in (low, high)
-                            else f"{acc['name']} cannot heat to {value:g} {ACC.unit}")
-    if action == "speed" and not 0 <= value <= 100:
-        raise ToolError(f"{acc['name']} takes a speed of 0–100")
-    if action == "preset":
-        if not acc.get("device_id"):
-            raise ToolError(f"{acc['name']} has no presets")
-        with ACC.lock:
-            names = heater_view(ACC.states.get(acc["entity_id"]))["presets"]
-        if value not in names:
-            raise ToolError(f"{acc['name']} has no preset {value}: " + ", ".join(map(str, names)))
-    cmd = {"id": secrets.token_hex(3), "entity_id": acc["entity_id"], "action": action}
-    if action in ("heat", "speed", "preset") or acc["kind"] == "dryer":
-        cmd["value"] = value
-    with ACC.lock:
-        ACC.errors.pop(acc["id"], None)
-        ACC.queue.append((ACC.clock(), cmd))
-    return as_text({"ok": True, "id": cmd["id"]})
-
-
-def accessories_status(alias, raw=None):
-    """This printer's accessories and the room devices, for status."""
-    items = accessories_load()
-    return ([accessory_view(a, raw) for a in items if a["printer"] == alias],
-            [accessory_view(a) for a in items if a["printer"] == "room"])
-
-
-def ha_snapshot(since):
-    """The HA topic store for the integration: everything (since < 0) or what changed after `since`."""
-    configs, states = {}, {}
-    with HA._lock:
-        seq = HA.seq
-        for topic, payload in HA.store.items():
-            changed = HA.changed.get(topic, 0)
-            if since >= 0 and changed <= since:
-                continue
-            if payload is None:
-                if since < 0:
-                    continue
-                value = None
-            elif isinstance(payload, bytes):
-                value = f"photo:{changed}"  # the JPEG is fetched from /ha/photo/<alias>
-            else:
-                value = payload
-            if topic.endswith("/config"):
-                try:
-                    configs[topic] = None if value is None else json.loads(value)
-                except ValueError:
-                    continue
-            else:
-                states[topic] = value
-    live = {}
-    for alias in CFG["printers"]:
-        if not ha_shared(alias):
-            continue
-        try:
-            rtsp = json.loads(tool_camera_urls({"printer": alias})[0]["text"])["rtsp"]
-        except Exception as err:  # one printer's camera must not sink the whole snapshot
-            print(f"ha: no live view for {alias}: {err}", file=sys.stderr, flush=True)
-            continue
-        if rtsp:
-            live[alias] = {"stream_source": rtsp, "name": HA.names.get(alias) or alias}
-    result = {"epoch": HA.epoch, "seq": seq, "instance": instance_id(), "configs": configs, "states": states, "live": live}
-    down = accessories_down()
-    if down:
-        result["accessories"] = down
-    return result
-
-
+@tool("camera_webrtc", "", control=True, app_only=True)
 def tool_camera_webrtc(args):
     """The answer SDP for the app's live view, from go2rtc."""
     printer_id(args)
@@ -6434,48 +5726,9 @@ def tool_camera_webrtc(args):
         raise ToolError("Video stream unavailable") from None
 
 
-# Never in tools/list; call_tool reaches them only with the app header (agents never handle access codes).
-APP_TOOLS = {
-    "discover_printers": (tool_discover_printers, "", {}, True),
-    "plate_preview": (tool_plate_preview, "Miniatura di un piatto di un progetto multi-piatto.",
-                      {"type": "object", "properties": {"id": {"type": "integer"}, "plate": {"type": "integer"}},
-                       "required": ["id", "plate"]}, True),
-    "file_preview": (tool_file_preview, "Anteprima della piastra affettata di un file.",
-                     {"type": "object", "properties": {"file_id": {"type": "integer"}},
-                      "required": ["file_id"]}, True),
-    "printer_file_thumb": (tool_printer_file_thumb, "Plate picture of a file in the Files popup.",
-                           {"type": "object", "properties": {"printer": {"type": "string"}, "path": {"type": "string"},
-                                                             "file_id": {"type": "integer"}}, "required": ["printer"]}, False),
-    "print_preview": (tool_print_preview, "Immagine del lavoro in stampa.", {}, True),
-    "add_printer": (tool_add_printer, "", {}, True),
-    "identify_printer": (tool_identify_printer, "", {}, True),
-    "rename_printer": (tool_rename_printer, "", {}, True),
-    "orca_profiles": (tool_orca_profiles, "", {}, True),
-    "orca_cloud": (tool_orca_cloud, "", {}, True),
-    "studio_presets": (tool_studio_presets, "", {}, True),
-    "set_access_code": (tool_set_access_code, "", {}, True),
-    "remove_printer": (tool_remove_printer, "", {}, True),
-    "set_expert": (tool_set_expert, "", {}, True),
-    "set_ha_share": (tool_set_ha_share, "", {}, True),
-    "set_auto_off": (tool_set_auto_off, "", {}, True),
-    "accessory_entities": (tool_accessory_entities, "", {"required": []}, True),
-    "accessory_add": (tool_accessory_add, "", {"required": []}, True),
-    "accessory_rename": (tool_accessory_rename, "", {"required": []}, True),
-    "accessory_remove": (tool_accessory_remove, "", {"required": []}, True),
-    "accessory_link": (tool_accessory_link, "", {"required": []}, True),
-    "accessory_command": (tool_accessory_command, "", {"required": []}, True),
-    "camera_urls": (tool_camera_urls, "", {}, True),
-    "camera_webrtc": (tool_camera_webrtc, "", {}, True),
-    "ams_dry": (tool_ams_dry, "", {}, True),
-    **{name: (lambda args, name=name: tool_notify(name, args), "", {}, True)
-       for name in ("notify_get", "notify_set", "push_subscribe", "push_remove", "notify_test")},
-    "ha_mqtt_get": (lambda args: as_text(ha_mqtt_get()), "", {}, True),
-    "ha_mqtt_set": (lambda args: as_text(ha_mqtt_set(args)), "", {}, True),
-    "pair_requests": (tool_pair_requests, "", {"required": []}, True),
-    "pair_answer": (tool_pair_answer, "", {"required": []}, True),
-    **{name: (lambda args, name=name: tool_devices(name, args), "", {}, True)
-       for name in ("device_list", "device_add", "device_remove", "device_cancel")},
-}
+# name -> (fn, description, schema, control). APP_TOOLS are never in tools/list; call_tool reaches them only
+# with the app header (agents never handle access codes).
+TOOLS, APP_TOOLS = REGISTRY.build_tables(TOOL_ORDER, APP_TOOL_ORDER)
 
 
 class StreamOnlyHandler(Handler):
@@ -6527,7 +5780,7 @@ def main():
         CFG["profiles"] = env["PYGMY_MCP_PROFILES"]
         # STATE_DIRECTORY comes from StateDirectory= in the systemd unit.
         global DB_PATH
-        DB_PATH = str(Path(env["STATE_DIRECTORY"]) / "state.db")
+        DB_PATH = APP.db_path = str(Path(env["STATE_DIRECTORY"]) / "state.db")
         open_db(DB_PATH)
         library.setup(env.get("PYGMY_FILES_DIR") or str(Path(env["STATE_DIRECTORY"]) / "files"))
         migrate_blobs()
@@ -6539,7 +5792,7 @@ def main():
     global SPAGHETTI_RUNNING
     if CFG["obico_url"] and env.get("PYGMY_LAN_BIND"):
         threading.Thread(target=watch_spaghetti, daemon=True).start()
-        SPAGHETTI_RUNNING = True
+        SPAGHETTI_RUNNING = APP.spaghetti_running = True
     else:
         print("spaghetti detection is NOT running: set PYGMY_OBICO_URL and PYGMY_LAN_BIND", file=sys.stderr, flush=True)
     start_ha()

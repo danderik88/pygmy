@@ -109,7 +109,7 @@ class PlatePickerInTheApp(unittest.TestCase):
         self.assertIn("return openPlatePicker();", app)
         self.assertIn("plate_no: pnPlate()", app)
         self.assertIn('rpc("plate_preview"', app)
-        self.assertIn('"plate_preview": (tool_plate_preview', (ROOT / "src/pygmy/server.py").read_text())
+        self.assertIs(server.APP_TOOLS["plate_preview"][0], server.tool_plate_preview)
 
 
 if __name__ == "__main__":

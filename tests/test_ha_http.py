@@ -1,7 +1,6 @@
 """The /ha endpoints a native Home Assistant integration polls."""
 import json
 import os
-import sqlite3
 import sys
 import threading
 import unittest
@@ -11,25 +10,19 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import ha_mqtt, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server, set_ha_mode  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 TOKEN = "t" * 40
 
 
 class HaHttpTest(unittest.TestCase):
     def setUp(self):
-        server.CFG.update(printers={"a1": 1}, tokens={"ha": TOKEN}, control=False)
         self.actions = []
         self.bridge = ha_mqtt.HaBridge(None, None, None, None, ["a1"], lambda a: {}, self.run_action)
-        old = server.HA
-        server.HA = self.bridge
-        self.addCleanup(setattr, server, "HA", old)
-        db = server.LockedDB(sqlite3.connect(":memory:", check_same_thread=False))  # ha_mode reads settings
-        db.executescript(server.SCHEMA)
-        patch = mock.patch.object(server, "DB", db)
-        patch.start()
-        self.addCleanup(patch.stop)
+        self.app = make_app(ha=self.bridge, cfg={"printers": {"a1": 1}, "tokens": {"ha": TOKEN}, "control": False})
+        self.enterContext(installed(self.app))
         env = mock.patch.dict("os.environ")
         env.start()
         self.addCleanup(env.stop)
@@ -113,22 +106,22 @@ class HaHttpTest(unittest.TestCase):
         self.assertEqual(self.call("/ha/command", token=None, body={"topic": "t", "payload": "p"})[0], 401)
 
     def test_snapshot_refused_in_mqtt_mode(self):
-        with mock.patch.object(server, "ha_mode", return_value="mqtt"):
-            self.assertEqual(self.js("/ha/snapshot"), (503, {"error": "Home Assistant is set to MQTT in Pygmy settings"}))
+        set_ha_mode(self.app, "mqtt")
+        self.assertEqual(self.js("/ha/snapshot"), (503, {"error": "Home Assistant is set to MQTT in Pygmy settings"}))
 
     def test_snapshot_refused_when_off(self):
-        with mock.patch.object(server, "ha_mode", return_value="off"):
-            self.assertEqual(self.js("/ha/snapshot"), (503, {"error": "Home Assistant is off in Pygmy settings"}))
+        set_ha_mode(self.app, "off")
+        self.assertEqual(self.js("/ha/snapshot"), (503, {"error": "Home Assistant is off in Pygmy settings"}))
 
     def test_command_refused_in_mqtt_mode(self):
-        with mock.patch.object(server, "ha_mode", return_value="mqtt"):
-            code, data = self.js("/ha/command", body={"topic": "pygmy/a1/cmd/pause", "payload": "PRESS"})
+        set_ha_mode(self.app, "mqtt")
+        code, data = self.js("/ha/command", body={"topic": "pygmy/a1/cmd/pause", "payload": "PRESS"})
         self.assertEqual((code, data), (503, {"error": "Home Assistant is set to MQTT in Pygmy settings"}))
         self.assertEqual(self.actions, [])
 
     def test_snapshot_carries_instance(self):
-        with mock.patch.object(server, "ha_mode", return_value="integration"):
-            self.assertEqual(self.js("/ha/snapshot")[1]["instance"], server.instance_id())
+        set_ha_mode(self.app, "integration")
+        self.assertEqual(self.js("/ha/snapshot")[1]["instance"], server.instance_id())
 
     def test_photo_unknown_printer_404(self):
         self.assertEqual(self.js("/ha/photo/zz"), (404, {"error": "no printer zz"}))
@@ -136,7 +129,7 @@ class HaHttpTest(unittest.TestCase):
     def test_401_says_why_and_503_before_startup(self):
         self.assertEqual(self.js("/ha/snapshot", token=None),
                          (401, {"error": "missing or wrong key: pair this device again"}))
-        server.HA = None
+        self.app.ha = None
         for path in ("/ha/snapshot", "/ha/events", "/ha/photo/a1"):
             self.assertEqual(self.js(path), (503, {"error": "Pygmy is still starting"}))
         self.assertEqual(self.js("/ha/command", body={"topic": "t", "payload": "p"})[0], 503)

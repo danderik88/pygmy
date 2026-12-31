@@ -5,7 +5,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "src"))
-from pygmy import ha_mqtt  # noqa: E402
+from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 NAMES = {"a1": "A1 Mini Bench", "p1s": "P1S Shop"}
 

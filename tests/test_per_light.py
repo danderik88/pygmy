@@ -10,7 +10,7 @@ sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 from pygmy import server  # noqa: E402
 from moonraker_link import MoonrakerLink  # noqa: E402
 from printer_link import to_snapshot  # noqa: E402
-import ha_mqtt  # noqa: E402
+from ha import mqtt as ha_mqtt  # noqa: E402
 
 PAGE = (ROOT / "src" / "pygmy" / "app.html").read_text()
 

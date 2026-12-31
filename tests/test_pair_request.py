@@ -12,9 +12,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "pygmy"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server, set_ha_mode  # noqa: E402
 import devices  # noqa: E402
-import server  # noqa: E402
 
 BUILTIN = ["imac", "mini"]
 
@@ -121,15 +121,13 @@ class RequestsHttp(unittest.TestCase):
         devices.REQUESTS.clear()
         devices.REQUEST_TIMES.clear()
         devices.CACHE[0] = None
-        server.CFG.update(printers={"a1": 1}, tokens={"ha": "t" * 40}, control=False)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         path = str(Path(tmp.name) / "state.db")
         db = server.LockedDB(sqlite3.connect(path, check_same_thread=False))
         db.executescript(server.SCHEMA)
-        for patch in (mock.patch.object(server, "DB", db), mock.patch.object(server, "DB_PATH", path)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.app = make_app(db=db, db_path=path, cfg={"printers": {"a1": 1}, "tokens": {"ha": "t" * 40}, "control": False})
+        self.enterContext(installed(self.app))
         env = mock.patch.dict("os.environ")
         env.start()
         self.addCleanup(env.stop)
@@ -150,8 +148,7 @@ class RequestsHttp(unittest.TestCase):
             return err.code, json.loads(err.read())
 
     def set_mode(self, mode):
-        self.db.execute("INSERT OR REPLACE INTO settings VALUES ('*', 'ha_mode', ?)", (mode,))
-        self.db.commit()
+        set_ha_mode(self.app, mode)
 
     def test_http_request_refused_unless_integration(self):
         self.set_mode("mqtt")

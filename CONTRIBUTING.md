@@ -9,12 +9,15 @@ server is pure Python standard library, and the web app is a single HTML file
 | Path | Role |
 |---|---|
 | `src/pygmy/server.py` | MCP / JSON-RPC over HTTP, database, printer commands, watchers, tools, HTTP handlers |
+| `src/pygmy/core/` | Building blocks: `App` (the owner of the shared state), the tool registry, schema helpers |
+| `src/pygmy/tools/` | The tools split out of `server.py`, one module per area |
+| `src/pygmy/ha/` | Home Assistant: mode and sharing, the snapshot the integration polls, commands, the MQTT publisher |
 | `src/pygmy/app.html` | Single-file PWA (CSS + markup + JS); talks only JSON-RPC with a bearer token |
 | `src/pygmy/printer_link.py` | Direct Bambu LAN link (MQTT/FTPS, `build_command`, fingerprint) |
 | `src/pygmy/moonraker_link.py` | Klipper link via Moonraker |
 | `src/pygmy/camera.py`, `go2rtc.py`, `spaghetti.py` | Camera JPEG frames, WebRTC/RTSP streams, spaghetti detection (Obico) |
 | `src/pygmy/ftps.py`, `preview.py`, `library.py`, `slicer.py`, `fetch.py` | File upload, 3MF previews, local file store, slicer client, Printables/Thingiverse download |
-| `src/pygmy/onboard.py`, `devices.py`, `announce.py`, `notify.py`, `ha_mqtt.py` | Device pairing, printer discovery, alerts, Web Push/Telegram, Home Assistant bridge |
+| `src/pygmy/onboard.py`, `devices.py`, `announce.py`, `notify.py` | Device pairing, printer discovery, network announce, Web Push/Telegram |
 | `tests/` | `unittest` modules, one per area |
 | `tools/publish.py` | Maintainer tool that builds the public copy from a clean tree |
 | `Dockerfile`, `docker-compose.yml`, `deploy/`, `install.sh` | Container deployment |
@@ -58,9 +61,9 @@ Container deployment uses `docker-compose.yml` (services `app` and `slicer`); `.
 
 | Area | Key names |
 |---|---|
-| Imports, globals, SQL schema | `CFG`, `LINKS`, `DB`, `COMMAND_LOCK`, `SLICE_WAKE`, `STATUS_FIELDS`, `ACTIONS`, `SCHEMA` |
+| Imports, globals, SQL schema | `APP`, `CFG`, `LINKS`, `DB`, `COMMAND_LOCK`, `SLICE_WAKE`, `STATUS_FIELDS`, `ACTIONS`, `SCHEMA` |
 | Printer helpers and print tracking | `printer_id`, `link_of`, `alias_of`, `status_of`, `track_plate`, `print_history`, `tool_printer_files`, `tool_printer_file_thumb` |
-| Plates, power, spaghetti, lights, errors, status | `watch_plates`, `auto_off_get`, `auto_off_set`, `power_tick`, `watch_power`, `watch_spaghetti`, `tool_set_light`, `hms_handling`, `attention`, `tool_status`, `status_dict`, `tool_error_log`, `plate_photo` |
+| Plates, spaghetti, lights, errors, status | `watch_plates`, `watch_spaghetti`, `tool_set_light`, `hms_handling`, `attention`, `tool_status`, `status_dict`, `tool_error_log`, `plate_photo` |
 | Database | `LockedDB`, `open_db`, `migrate_blobs` |
 | Profiles, safety locks, idempotency, confirm tokens, command send | `load_profile`, `check_temperature`, `check_chamber`, `assert_unlocked`, `settle_lock`, `blocked_reason`, `save`, `finish`, `wait_for_outcome`, `issue_token`, `consume_token`, `send_command`, `execute`, `simple_command` |
 | Small command tools | `tool_ignore`, `tool_prepare_stop`, `tool_confirm_stop`, `tool_set_temperature`, `tool_prepare_temperature` |
@@ -72,13 +75,12 @@ Container deployment uses `docker-compose.yml` (services `app` and `slicer`); `.
 | Options and maintenance | `tool_set_print_speed`, `tool_set_fan`, `tool_set_detector`, `tool_set_print_option`, `tool_clear_errors`, `tool_prepare_skip_objects`, `tool_prepare_answer`, `tool_prepare_load_filament` |
 | Spools, drying, queue, files | `spool_catalog`, `tool_set_nozzle`, `tool_set_spool`, `tool_read_filament`, `tool_ams_dry`, `tool_set_plate`, `tool_ready_files`, `tool_queue_add`, `tool_delete_file`, `tool_rename_file` |
 | Print requests and slicing | `cancel_request`, `request_print`, `upload_model`, `reply_request`, `slice_request`, `_slice_request`, `slice_worker`, `tool_print_requests`, `tool_prepare_gcode`, `tool_recheck` |
-| MCP tool schemas | `schema`, `optional_props`, `optional_axes`, `TOOLS`, `visible_tools` |
+| Tool registration | `REGISTRY`, `tool`, the `tools/` functions bound to `APP`; `visible_tools` |
 | JSON-RPC | `rpc_result`, `rpc_error`, `call_tool`, `dispatch`, `parse_model_put` |
 | HTTP handler | `Handler`, `reply`, `packed`, `pair`, `pair_request`, `pair_poll`, `machine`, `refuse`, `do_GET`, `ha_get`, `do_PUT`, `do_POST` |
-| Home Assistant bridge, notify, devices | `ha_english`, `ha_mqtt_get`, `ha_mqtt_set`, `start_ha`, `tool_devices`, `tool_pair_*`, `tool_notify`, `start_notify`, `start_links` |
+| Notify, devices | `start_ha` (calls `ha/bridge.py`), `tool_devices`, `tool_pair_*`, `tool_notify`, `start_notify`, `start_links` |
 | Printers added from the app | `store_path`, `fingerprint_dir`, `register_stream`, `keep_streams`, `add_link`, `drop_link`, `watch_profiles`, `tool_discover_printers`, `tool_identify_printer`, `add_klipper`, `tool_add_printer`, `tool_set_access_code`, `tool_remove_printer` |
-| Accessories | `AccessoryLink`, `accessories_status`, `tool_accessory_link`, `tool_accessory_entities`, `tool_accessory_add`, `tool_accessory_command` |
-| Snapshots and streams | `ha_snapshot`, `tool_camera_webrtc`, `APP_TOOLS`, `StreamOnlyHandler` |
+| Streams | `tool_camera_webrtc`, `APP_TOOLS`, `StreamOnlyHandler` |
 | Entry point | `main` |
 
 DB tables in `SCHEMA`: `commands`, `locks`, `tokens`, `uploads`, `files`, `settings`,
@@ -92,7 +94,75 @@ Modules split out of `server.py` (pure code, no server state; `server.py` re-exp
 | `threemf.py` | 3MF reading: `inspect_3mf`, `sliced_plate`, `plate_png`, `objects_of_3mf`, `plate_map`, `filaments_of` |
 | `motion.py` | Motion math: `ENVELOPES`, `MODEL_ENVELOPE`, `plan_move`, `crosses`, `parked` |
 | `accessory_views.py` | Pure accessory views: `KINDS`, `ACC_ACTIONS`, `heater_view`, `dryer_fill`, `dryer_suggest`, `DRY_PROFILES` |
-| `ha_text.py` | `ha_english`, `HA_ENGLISH`: Italian refusals worded in English for Home Assistant |
+| `ha/text.py` | `ha_english`, `HA_ENGLISH`: Italian refusals worded in English for Home Assistant |
+| `core/registry.py`, `core/tool_order.py` | `Registry` behind the `@tool` decorator, `bind`; the fixed order of `tools/list` |
+| `core/schema.py` | `schema`, `optional_props`, `optional_axes`, `KEY`, `TOKEN` and the other shared arguments; `as_text` |
+| `core/lookup.py`, `core/settings.py` | `printer_id`, `link_of`; `ha_rows`, `ha_mode`, `switch_on` |
+
+## The `tools/` modules
+
+| Module | What it holds |
+|---|---|
+| `tools/accessories.py` | `AccessoryLink`, the stored list, `accessory_view`, `accessories_status`, `accessories_down`, every `tool_accessory_*` |
+| `tools/power.py` | `power_state`, auto power off: `tool_set_auto_off`, `auto_off_due`, `power_tick`, `watch_power` |
+
+- Every function that needs state takes the `App` first: `def tool_x(app, args)`. A tools module
+  never imports `server` and keeps no state of its own: it reads `app.db`, `app.acc`, `app.links`.
+- Each module has its own `registry = Registry()` and declares tools with `@registry.tool(...)`.
+  `server.py` takes them in with `REGISTRY.include(module.registry, _current_app)`, which passes
+  its `APP` at each call.
+- `server.py` also keeps the old names, bound the same way: `server.power_state("p1")` is
+  `power.power_state(server.APP, "p1")`. Code and tests in `tools/` call the module directly;
+  patching `server.<name>` does not reach them.
+
+## The `ha/` package
+
+| Module | What it holds |
+|---|---|
+| `ha/bridge.py` | `ha_mode`, `ha_shared`, `ha_mqtt_get`, `ha_mqtt_set`, `start_ha`, `ha_snapshot`, `ha_events`, `ha_photo`, `ha_action` |
+| `ha/mqtt.py` | `HaBridge`: the topic store, MQTT Discovery, the state topics, command parsing |
+| `ha/text.py` | `ha_english` |
+
+- Same rules as `tools/`: the `App` comes first, no `import server`, an own `registry`.
+- `ha_action` runs printer commands that are still in `server.py`. It reaches them as
+  `app.server.<name>`, looked up at each call. Do not add new uses: a function that has moved
+  is called in its own module.
+- The `/ha/*` routes are still in `Handler` and call `ha/bridge.py`.
+- `/ha/snapshot`, the topics and the entity ids are a contract with the `pygmy-ha` integration
+  and with every installed Home Assistant. `tests/test_ha_golden.py` compares them with
+  `tests/data/ha_golden.json`. Rewrite that file only for a wanted change:
+  `python tests/test_ha_golden.py`.
+
+## Shared state and the test kit
+
+`src/pygmy/core/context.py` defines `App`, the single owner of the server's shared state
+(config, database, printer links, Home Assistant bridge, accessories, notifier, caches).
+`server.py` creates one, `APP`. The old globals still work and are the same objects: the
+field `cfg` is `server.CFG`, `power_watch` is `server.POWER_WATCH`, and so on.
+
+- New shared state is a new field on `App`, not a new module global. A field without a global
+  goes in `NO_GLOBAL` in `tests/testkit.py`.
+- `DB`, `DB_PATH`, `HA`, `NOTIFIER` and `SPAGHETTI_RUNNING` are rebound at startup. Code that
+  assigns one sets both names: `DB = APP.db = ...`.
+
+In tests, build the state with `tests/testkit.py` instead of patching the globals one by one:
+
+```python
+from testkit import installed, make_app
+
+class MyTest(unittest.TestCase):
+    def setUp(self):
+        self.app = make_app(cfg={"printers": {"p1": 1}, "tokens": {}, "control": False})
+        self.enterContext(installed(self.app))  # server.* is this app until the test ends
+```
+
+`make_app()` gives an in-memory database with the current schema, no printers and a fake
+clock for the accessories (`app.acc.clock.now += 5`). Any `App` field can be passed as a
+keyword; `links={"p1": FakeLink({"state": "IDLE"})}` is a printer that reports that status, and
+`set_ha_mode(app, "mqtt")` changes the Home Assistant setting. `installed(app)` puts the previous globals back on exit, also after an exception.
+It acts on `pygmy.server`, so import the server with `from pygmy import server`.
+Patching a global by hand (`mock.patch.object(server, "DB", ...)`) does not change `APP`:
+use the kit for code that reads `APP`.
 
 ## Map of `app.html` by area
 
@@ -142,32 +212,45 @@ inside one `<script>`, so top-level scope is shared.
 
 ## How to add a tool end to end
 
-1. **Server function.** In `server.py`, write `def tool_x(args):` that returns
-   `as_text({...})` and raises `ToolError("...")` on failure. Never include serials,
+1. **Server function.** In the `tools/` module of its area, write `def tool_x(app, args):`
+   (areas not split out yet: `def tool_x(args):` in `server.py`). It returns `as_text({...})` and raises `ToolError("...")` on failure. Never include serials,
    IPs or tokens in results.
-2. **Register it.**
-   - Visible to agents: add an entry to `TOOLS` as `name: (fn, description, schema,
-     requires_control)`. Build the schema with `schema()`, `optional_props()`,
-     `optional_axes()` and the shared `KEY`/`TOKEN` constants. `visible_tools()`
-     hides control-only tools unless `PYGMY_MCP_CONTROL=1`.
-   - App only (no agent): add an entry to `APP_TOOLS` as `name: (fn, "", schema, True)`.
+2. **Register it** with the `@tool` decorator, right above the function:
+
+   ```python
+   @registry.tool("x", "What it does, for the agent.", schema(**KEY), control=True)
+   def tool_x(app, args):
+   ```
+
+   In `server.py` the decorator is `@tool(...)`. A new `tools/` module also needs its
+   `REGISTRY.include(...)` line in `server.py`.
+
+   - Visible to agents: `@tool(name, description, schema, control=...)`. Build the
+     schema with `schema()`, `optional_props()`, `optional_axes()` and the shared
+     `KEY`/`TOKEN` constants. `control=True` hides the tool unless
+     `PYGMY_MCP_CONTROL=1` (`visible_tools()`).
+   - App only (no agent): `@tool(name, "", control=True, app_only=True)`.
      `call_tool` accepts it only with the `X-Pygmy-App: 1` header.
-   - No change to `dispatch`: `tools/list` and `tools/call` read these dictionaries.
+   - Both: stack the two decorators. The same name twice in one table raises at import.
+   - Nothing else to edit: `TOOLS` and `APP_TOOLS` are built from the decorators at
+     the end of `server.py`, and `dispatch` reads them. `core/tool_order.py` fixes the
+     order `tools/list` already has; a new tool goes after those by itself. When you
+     remove or rename a tool, update its name there.
 3. **App call.** In `app.html`, call `rpc("name", { args })`. It sends `tools/call`
    with the bearer token and `X-Pygmy-App: 1`; `rpcReal` adds `printer: PRINTER`
    automatically. Add any new user-facing strings in English and any IT→EN mapping
    in `EN`.
-4. **Test.** Add `tests/test_<area>.py` with `unittest`. For DB/HA tools, reuse
-   `Fixture` and `call()` from `tests/test_accessories.py`; otherwise call
+4. **Test.** Add `tests/test_<area>.py` with `unittest`. For DB/HA tools, use
+   `make_app` and `installed` from `tests/testkit.py`; otherwise call
    `server.TOOLS[name][0](args)` (patch dependencies with `mock.patch.object`).
    For HTTP tests use the `ThreadingHTTPServer` pattern from `tests/test_web_app.py`.
    Assert on the refusal text, not on a generic `isError`.
 
 ## How to add an accessory kind
 
-1. **Server kind.** In `server.py`, register the kind in `KINDS` and its allowed
+1. **Server kind.** In `accessory_views.py`, register the kind in `KINDS` and its allowed
    commands in `ACC_ACTIONS`. Add its Home Assistant entity rendering in
-   `accessory_view`, so `accessories_status` returns the state the app and HA need.
+   `accessory_view` (`tools/accessories.py`), so `accessories_status` returns the state the app and HA need.
 2. **Tool surface.** Expose it through the existing `tool_accessory_*` tools (no new
    tool needed unless the kind has a command the generic ones cannot express).
    Remember: accessories go through the Home Assistant integration (`pygmy-ha`),
@@ -180,8 +263,8 @@ inside one `<script>`, so top-level scope is shared.
 ## Tests
 
 All tests use stdlib `unittest`, with no `__init__.py` in `tests/`. Each module puts
-`src` and `src/pygmy` on `sys.path` itself. Shared helpers: `Fixture` and `call()`
-in `tests/test_accessories.py`; data in `tests/data/` and `tests/fixtures/`.
+`src` and `src/pygmy` on `sys.path` itself. Shared helpers: `make_app` and
+`installed` in `tests/testkit.py`, `Fixture` and `call()` in `tests/test_accessories.py`; data in `tests/data/` and `tests/fixtures/`.
 
 - Run one module: `python3 -m unittest tests.test_auto_off` (or
   `python3 -m unittest discover -s tests -p 'test_auto_off.py'`).
