@@ -79,7 +79,7 @@ async function loadPnInfo() {
     PN.info = await rpc("printer_info", { printer: PN.printer || PRINTER });
     ninfo = PN.info;
     const chosen = [...$("pnprinter").options].find(o => o.value === PN.printer);
-    if (chosen && PN.info.free === false) chosen.textContent = nameOf(PN.printer) + " — Busy";
+    if (chosen && PN.info.free === false) chosen.textContent = nameOf(PN.printer) + (PN.info.power === "off" ? " — Off" : " — Busy");
   } catch (e) { PN.info = null; }
   paintP2();
   pnGcodeGate();
@@ -96,7 +96,7 @@ async function pnDefaultPrinter(among = PRINTERS) {
   }
   return last || (among.includes(PRINTER) ? PRINTER : among[0] || PRINTER);
 }
-const pnRememberPrinter = a => { try { localStorage.setItem("pygmy_last_printer", a); } catch (e) {} };
+const pnRememberPrinter = a => rememberPrinter(a, "pygmy_last_printer");
 function paintP2() {
   const i = PN.info;
   $("pnnoams").hidden = !i || !!i.ams_present;
@@ -390,7 +390,7 @@ function offerAnswer(q) {
   if (b && !document.hidden) { asked.add(b.id + ":" + b.note); answer(b); }
 }
 async function watchRequests() {
-  if (token && !document.hidden && $("confirm").hidden && $("dev").hidden) {
+  if (!EMBED && token && !document.hidden && $("confirm").hidden && $("dev").hidden) {
     try { offerAnswer((await rpc("print_requests", {})).requests); } catch (e) {}
   }
   setTimeout(watchRequests, 5000);
@@ -431,14 +431,18 @@ function pnWarnPaint() {
   $("pnwarn").hidden = !w.length; $("pnwarn").textContent = w.join(" ");
 }
 function pnBusyPaint() {
-  const busy = !!(PN.info && PN.info.free === false);
+  const off = !!(PN.info && PN.info.power === "off");
+  const busy = off || !!(PN.info && PN.info.free === false);
   $("pnacts").hidden = false;
   $("pnprint").hidden = busy;
   $("pnbusy").hidden = !busy;
+  $("pnpoweron").hidden = !(off && powerAcc());
+  if (off) { $("pnbusy").textContent = "Printer off. Turn it on to print, or add this job to its queue."; return; }
   $("pnbusy").textContent = PN.info && PN.info.not_free_reason
     ? `Can't start now: ${PN.info.not_free_reason.replace(/^./, (c) => c.toLowerCase())}. You can add this job to its queue.`
     : "The printer is busy: add this job to its queue.";
 }
+$("pnpoweron").onclick = () => { const a = powerAcc(); if (a && confirm(`Turn on ${nameOf(PN.printer || PRINTER)}?`)) powerOn(a.id); };
 // A sliced file prints only where it was sliced for: with no matching printer there is no PRINT and no queue.
 function pnGcodeGate() {
   if (!PN.gcode || PN.id || !PN.fits || PN.fileId == null) return;  // only an uploaded sliced file, never a request

@@ -51,17 +51,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cam.full img, .cam.full video { object-fit: contain; }
 .cam.full { touch-action: none; }
 @media (orientation: landscape) and (max-height: 500px) {
-  body > *:not(main), main > *:not(.pager) { display: none !important; }
-  main[hidden] { display: block !important; }
-  .cam { position: fixed; inset: 0; z-index: 100; border-radius: 0; aspect-ratio: auto; }
-  .cam img, .cam video { object-fit: contain; }
+  html:not(.embed) body > *:not(main), html:not(.embed) main > *:not(.pager) { display: none !important; }
+  html:not(.embed) main[hidden] { display: block !important; }
+  html:not(.embed) .cam { position: fixed; inset: 0; z-index: 100; border-radius: 0; aspect-ratio: auto; }
+  html:not(.embed) .cam img, html:not(.embed) .cam video { object-fit: contain; }
 }
 .chip { position: absolute; font-size: 13px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .cam .live { top: 12px; left: 12px; } .cam .live::before { content: "● "; color: var(--bad); }
 .cam .age { bottom: 12px; right: 12px; font-family: var(--mono); }
 .cam .off { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #fff; font-size: 16px; border: 0; width: 100%; cursor: pointer; }
 .cam .off[hidden] { display: none; }
-.cam .off .btn { pointer-events: none; }
+.cam .off .btn { pointer-events: none; background: #fff; color: #111; border-color: #fff; padding: 12px 28px; border-radius: 999px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
 .cam .msg { inset: 0; display: grid; place-items: center; color: #9aa; font-size: 14px; position: absolute; }
 /* Camera / print-preview pager: one page at a time, dots below. The second page hides when there is no preview. */
 .pages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -152,16 +152,15 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); min-height: 10
 .tabs button.on { color: var(--accent); } .tabs svg { width: 26px; height: 26px; }
 .tabs [data-t="tab-ov"] { display: none; }
 @media (min-width: 900px) { .tabs { grid-template-columns: repeat(4, 1fr); } .tabs [data-t="tab-ov"] { display: flex; } }
-#tab-ov { max-width: none; }
-.ovgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-.ovcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-.ovcard h3 { margin: 0; display: flex; justify-content: space-between; align-items: baseline; } .ovcard .ovst { font-size: 13px; color: var(--muted); font-weight: 400; }
-.ovcard .ovrow { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; } .ovcard .ovrow b { color: var(--text, inherit); }
-.ovcard .ovcmds { display: flex; gap: 6px; flex-wrap: wrap; } .ovcard .ovcmds .btn { padding: 4px 10px; font-size: 12px; }
-.ovcard .ovchips { display: flex; flex-wrap: wrap; gap: 4px; } .ovcard .ovchip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); } .ovcard .ovchip.on { border-color: var(--accent); color: inherit; } .ovcard .ovchip i { width: 8px; height: 8px; border-radius: 50%; }
-.ovcard .ovnums { display: flex; gap: 14px; font-size: 14px; } .ovcard .ovbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .ovcard .ovbar i { display: block; height: 100%; background: var(--accent); }
-.ovcam { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #000; }
-.ovpick { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+#tab-ov { max-width: none; position: relative; }
+.ovgrid { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(max(360px, calc((100% - 4 * 14px) / 5)), 1fr)); gap: 14px; width: 100%; max-width: 2256px; margin: 0 auto; } /* 2 columns from 900px, at most 5; empty tracks keep a lone column narrow */
+.ovcol { height: calc(100vh - 180px); min-height: 420px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.ovcol iframe { display: block; width: 100%; height: 100%; border: 0; }
+.ovpick { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.35); max-height: calc(100vh - 180px); overflow-y: auto; } /* floats: opening it must not push the columns under the tab bar */ .ovpick[hidden] { display: none; }
+.ovitem { display: flex; align-items: center; gap: 6px; } .ovitem label { min-width: 180px; } .ovitem .btn { flex: none; padding: 4px 10px; }
+.ovnone { text-align: center; color: var(--muted); }
+#tab-ov .head { gap: 16px; align-items: center; justify-content: center; flex-wrap: wrap; max-width: none; margin-bottom: 0; }
+#ovroom { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 14px; } #ovroom .row { gap: 8px; }
 .pane { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; } .pane h2 { margin: 0; font-size: 26px; font-weight: 600; } .pane h3 { margin: 6px 0 0; font-size: 18px; }
 .card { background: var(--panel); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .card .t { color: var(--muted); font-size: 15px; } .card .val { font-size: 18px; }
@@ -249,6 +248,65 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 .colsq { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; flex: none; }
 .colrow select { flex: 1; min-width: 0; }
 #pnresult:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
+/* app?embed=<alias>: an Overview column (iframe). Only the printer itself, as wide as the frame. */
+html.embed #hdr, html.embed .tabs, html.embed #pick, html.embed #pnpick, html.embed #login { display: none !important; }
+html.embed main, html.embed .pane { max-width: none; }
+html.embed body { padding: 12px 12px 16px; min-height: 0; } /* the column follows this height */
+/* The frame is as tall as its content: overlays open in the slice the Overview says is visible. */
+html.embed .sheet, html.embed #bigthumb, html.embed .cam.full { top: var(--vtop, 0px); bottom: auto; height: var(--vh, 100vh); }
+html.embed .sheet > div { max-height: var(--vh, 100vh) !important; } /* over the inline 92vh */
+html.embed .toast { top: calc(var(--vtop, 0px) + 10px); }
+html.embed #skipmap { max-height: calc(var(--vh, 100vh) * .62) !important; }
+#embedback { align-self: flex-start; }
+/* A column shows camera, job and every control in about one screen: three small tiles per row. */
+html.embed main { gap: 10px; }
+html.embed .sect h2 { margin: 0; font-size: 16px; }
+/* The job card is one height in every state (printing, paused, ready, clear), so the controls of all columns line up. */
+html.embed .job { height: 128px; box-sizing: border-box; overflow: hidden; padding: 8px 12px; gap: 4px; }
+html.embed .job > * { flex: none; }
+html.embed .job .fname { font-size: 14px; }
+html.embed .job .pct b { font-size: 18px; } html.embed .job .pct span { font-size: 13px; }
+html.embed .job .bar { height: 5px; }
+html.embed .job .sub { font-size: 12px; }
+html.embed .job:not(.idle) .acts { display: flex; gap: 6px; margin-top: auto; order: 1; }
+html.embed .job .btn { flex: 1; height: 32px; padding: 0 8px; font-size: 13px; border-radius: 10px; }
+html.embed .job.idle .jobnote { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.embed #platefree { flex: none; margin-top: auto !important; }
+/* A paused print's time-out note takes the place of the bar and the layer line: the card does not grow. */
+html.embed .job:has(#pausenote:not([hidden])) :is(.bar, .sub) { display: none; }
+html.embed #pausenote { margin: 0; font-size: 11px; line-height: 1.15; }
+/* The print preview dots sit on the picture instead of taking a line of their own. */
+html.embed .pager { position: relative; }
+html.embed #fprogp { position: absolute; left: 8px; right: 8px; bottom: 22px; margin: 0; z-index: 2; text-align: center; color: #fff; text-shadow: 0 1px 3px #000; } /* on the picture: no extra line */
+html.embed .dots { position: absolute; left: 0; right: 0; bottom: 8px; margin: 0; z-index: 2; pointer-events: none; }
+html.embed #roomrow { display: none !important; } /* shared by every printer: shown once, in the Overview header */
+/* Every tile has the same height, whatever it says: a column must not get longer than its neighbours. */
+html.embed .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 76px; gap: 8px; }
+html.embed .tile { padding: 8px; gap: 2px; border-radius: 12px; overflow: hidden; line-height: 1.2; }
+html.embed .tile > * { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+html.embed .tile .t { font-size: 12px; }
+html.embed .tile .val { font-size: 15px; }
+html.embed #xyzbtn .val small { font-size: 12px !important; } /* "Not measured", over the inline size */
+html.embed .tile .val small { font-size: 11px; }
+html.embed .tile[data-accid] .val { font-size: 13px; line-height: 18px; } /* "Heating 55 °C" on one line */
+html.embed .big { font-size: 22px; line-height: 1; } html.embed .tgt { font-size: 11px; }
+html.embed #bedtile { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 24px auto; column-gap: 3px; align-content: start; align-items: baseline; }
+html.embed #bedtile .t, html.embed #chamb { grid-column: 1 / -1; }
+html.embed .tile.tall { grid-row: auto; display: flex; }
+html.embed .tile.tall .num { align-self: stretch; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 3px; }
+html.embed #head { display: none; }
+html.embed .tile > .ico { top: 6px; right: 6px; transform: none; width: 18px; height: 18px; }
+html.embed .tile .note { font-size: 11px; margin: 0; }
+html.embed .tile[data-accid]:has(.note) .tgt { display: none; } /* an error takes the reading's line; the sheet has both */
+html.embed .optdots { gap: 3px; flex-wrap: wrap; } html.embed .optdots i { width: 6px; height: 6px; }
+html.embed .toggle { right: 8px; bottom: 9px; width: 36px; height: 22px; }
+html.embed .toggle::after { width: 14px; height: 14px; }
+html.embed .toggle.on::after { transform: translateX(14px); }
+/* AMS swatches under material and slot, inside the fixed tile; narrower from three units on. */
+html.embed .amsmini { margin-top: 1px; gap: 3px; flex-wrap: nowrap; }
+html.embed .amsmini .amu { gap: 1px; padding: 2px; border-radius: 4px; }
+html.embed .amsmini .amu b, html.embed .amsmini .amx { width: 5px; height: 12px; }
+html.embed .amsmini:has(.amu:nth-child(3)) .amu b { width: 3px; }
 </style>
 </head>
 <body>
@@ -256,6 +314,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
   <div><button class="picker" id="pick"><h1 id="pname">–</h1><span>▾</span></button><div class="online" id="online">Connecting…</div></div>
   <button class="gear" id="setbtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </div>
+<button class="lnk" id="embedback" onclick="document.querySelector('.tabs [data-t=main]').click()" hidden>‹ Back</button>
 <main>
 
   <div class="pager" id="pager">
@@ -470,6 +529,7 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
           <p id="pnmeta" style="margin:0"></p>
           <p class="note" id="pnwarn" hidden></p>
           <p class="note" id="pnbusy" hidden>The printer is busy: add this job to its queue.</p>
+          <button class="btn primary" id="pnpoweron" hidden>Power on</button>
           <div id="pnacts"><button class="btn primary" id="pnprint">Print</button><p class="sublinks"><button class="lnk" id="pnqueue">Add to queue ▸</button></p></div>
         </div>
       </div>
@@ -507,8 +567,9 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 </section>
 
 <section class="pane" id="tab-ov" hidden>
-  <div class="head"><h2>Overview</h2><button class="gear" id="ovset" aria-label="Settings"></button></div>
-  <div class="ovpick" id="ovpick"></div>
+  <div class="head"><h2>Overview</h2><div id="ovroom" hidden></div><button class="lnk" id="ovcustom">Customize</button><button class="gear" id="ovset" aria-label="Settings"></button></div>
+  <div class="ovpick" id="ovpick" hidden></div>
+  <p class="ovnone" id="ovnone" hidden>No printer selected. Choose which ones to show.</p>
   <div class="ovgrid" id="ovgrid"></div>
 </section>
 
@@ -656,12 +717,20 @@ addEventListener("error", e => {
 const NAMES = {};
 const nameOf = a => NAMES[a] || a.toUpperCase();
 let PRINTER = "", PRINTERS = [], PUBLIC_URL = "";
+// app?embed=<alias>: an Overview column. One locked printer, no chrome, the saved printer is never written.
+const EMBED = new URLSearchParams(location.search).get("embed") || "";
 const STATE = { RUNNING: "printing", PAUSE: "paused", PREPARE: "preparing", FINISH: "finished", FAILED: "stopped", IDLE: "idle", SLICING: "preparing" };
 const SPEED = { 1: "Silent", 2: "Standard", 3: "Sport", 4: "Ludicrous" };
 const $ = id => document.getElementById(id);
 let powerStarting = false;  // turn-on sent: "Starting…" until the printer reports connected
 let token = null, last = {}, busy = false, onYes = null, offNo = null, askAgain = null, info = null;
 try { token = localStorage.getItem("pygmy_token"); PRINTER = localStorage.getItem("pygmy.printer") || PRINTER; } catch (e) {}
+if (EMBED) { PRINTER = EMBED; document.documentElement.classList.add("embed"); $("skipobj").textContent = "Skip";
+  $("noztile").querySelector(".t").textContent = "Nozzle"; $("pager").appendChild($("fprogp")); }
+function rememberPrinter(a, name = "pygmy.printer") {
+  if (EMBED) return;
+  try { localStorage.setItem(name, a); } catch (e) {}
+}
 // Setup link: /app#k=<key> stores the key once and removes it from the address bar.
 if (location.hash.startsWith("#k=")) {
   token = decodeURIComponent(location.hash.slice(3));
@@ -676,8 +745,8 @@ async function redeem(code) {
   return r.ok ? (await r.json()).key : "";
 }
 // Tapping a notification opens /app?printer=<alias>.
-{ const p = new URLSearchParams(location.search).get("printer");
-  if (p) { PRINTER = p; try { localStorage.setItem("pygmy.printer", p); } catch (x) {} history.replaceState(null, "", location.pathname); } }
+{ const p = !EMBED && new URLSearchParams(location.search).get("printer");
+  if (p) { PRINTER = p; rememberPrinter(p); history.replaceState(null, "", location.pathname); } }
 if ("serviceWorker" in navigator && (location.protocol === "https:" || location.hostname === "localhost")) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 function toast(text, ms = 4000) { const t = $("toast"); t.textContent = text; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); }
@@ -820,7 +889,8 @@ function render(s) {
   $("noz").textContent = Math.round(t.nozzle ?? 0); $("nozt").textContent = `/${Math.round(t.nozzle_target ?? 0)} °C`;
   $("heat").hidden = !(t.nozzle_target > 0 && t.nozzle < t.nozzle_target - 2);
   $("bed").textContent = Math.round(t.bed ?? 0); $("bedt").textContent = `/${Math.round(t.bed_target ?? 0)} °C`;
-  const ch = chamberText(s); $("chamb").textContent = ch; $("chamb").hidden = !ch;  // only printers that report a chamber reading send it
+  const ch = chamberText(s); $("chamb").hidden = !ch;  // only printers that report a chamber reading send it
+  $("chamb").textContent = EMBED ? ch.replace(" °C / ", "/") : ch;  // one line in a column's small tile
   // Heater on: value turns orange.
   $("noz").style.color = t.nozzle_target > 0 ? "#ff9f0a" : ""; $("bed").style.color = t.bed_target > 0 ? "#ff9f0a" : "";
   if (lightHold && Date.now() < lightHold.until && !!s.chamber_light !== lightHold.on) s.chamber_light = lightHold.on; else lightHold = null;
@@ -890,112 +960,121 @@ function chamberText(s) {
   return `Chamber ${Math.round(c)} °C` + (typeof t === "number" && t > 0 ? ` / ${Math.round(t)} °C` : "");
 }
 
-// Overview: one compact card per printer, for wide windows. Chosen aliases live in localStorage "pygmy.overview".
-function ovChosen() {
+// Overview: the whole Printer tab of several printers side by side (each column is app?embed=<alias>).
+// localStorage "pygmy.overview" = {order, hidden}; the older plain list only carries an order.
+function ovLayout() {
   let v = null;
   try { v = JSON.parse(localStorage.getItem("pygmy.overview")); } catch (e) {}
-  return Array.isArray(v) ? PRINTERS.filter(a => v.includes(a)) : [...PRINTERS];
+  const o = Array.isArray(v) ? { order: v } : v || {};
+  const order = Array.isArray(o.order) ? o.order : [], hidden = Array.isArray(o.hidden) ? o.hidden : [];
+  return [...new Set([...order.filter(a => PRINTERS.includes(a)), ...PRINTERS])].map(a => ({ a, on: !hidden.includes(a) }));
 }
-function ovCardHtml(alias, name, s) {
-  const head = `<div class="ovcard" data-p="${esc(alias)}">`;
-  if (!s) return head + `<h3>${esc(name)}<span class="ovst">Not responding</span></h3><img class="ovcam" alt="" hidden></div>`;
-  const st = STATE[s.state] || (s.state || "–").toLowerCase(), t = s.temperatures || {};
-  const active = ["RUNNING", "PAUSE", "PREPARE"].includes(s.state), p = Math.round(s.progress ?? 0);
-  const num = v => typeof v === "number" && isFinite(v);
-  const job = [];
-  if (active && s.subtask_name) job.push(`<b>${esc(s.subtask_name)}</b>`);
-  if (active && s.total_layers) job.push(`Layer ${esc(s.layer_num ?? 0)}/${esc(s.total_layers)}`);
-  if (active && num(s.remaining_time) && s.remaining_time > 0) job.push(`−${Math.round(s.remaining_time)} min · done ${new Date(Date.now() + s.remaining_time * 60000).toTimeString().slice(0, 5)}`);
-  const units = s.ams_units || [], ext = s.spool || {};
-  const chips = units.flatMap(u => u.slots || []).map(sl => `<span class="ovchip${sl.active ? " on" : ""}"><i style="background:${slotCol(sl)}"></i>${sl.empty ? "Empty" : esc(sl.material || "?")}</span>`)
-    .concat(ext.material ? [`<span class="ovchip"><i style="background:#${/^[0-9a-fA-F]{6}/.test(ext.color || "") ? ext.color.slice(0, 6) : "8e9196"}"></i>${esc(ext.material)}</span>`] : []);
-  const data = [];
-  if (chamberText(s)) data.push(chamberText(s));
-  if (active && SPEED[s.speed_level]) data.push(esc(SPEED[s.speed_level]));
-  if (num((s.fans || {}).part)) data.push(`Fan ${Math.round(s.fans.part)} %`);
-  const lights = s.lights || [], hasLight = lights.length ? true : typeof s.chamber_light === "boolean";
-  const lightOn = lights.length > 1 ? lights.some(l => l.on) : lights.length ? !!lights[0].on : !!s.chamber_light;
-  const cmds = (s.state === "RUNNING" ? `<button class="btn" data-ov="pause">Pause</button>` : "")
-    + (s.state === "PAUSE" ? `<button class="btn" data-ov="resume">Resume</button>` : "")
-    + (["RUNNING", "PAUSE"].includes(s.state) ? `<button class="btn stop" data-ov="stop">Stop</button>` : "")
-    + (hasLight ? `<button class="btn" data-ov="light" data-on="${lightOn ? 1 : 0}">Light ${lightOn ? "on" : "off"}</button>` : "");
-  return head + `<h3>${esc(name)}<span class="ovst">${esc(st)}</span></h3>`
-    + `<div class="ovbar"><i style="width:${active ? p : 0}%"></i></div>`
-    + `<div class="ovnums"><span>${active ? p + "%" : "–"}</span><span>Nozzle ${Math.round(t.nozzle ?? 0)} °C</span><span>Bed ${Math.round(t.bed ?? 0)} °C</span></div>`
-    + (job.length ? `<div class="ovrow">${job.join(" · ")}</div>` : "")
-    + (chips.length ? `<div class="ovchips">${chips.join("")}</div>` : "")
-    + (data.length ? `<div class="ovrow">${data.join(" · ")}</div>` : "")
-    + (cmds ? `<div class="ovcmds">${cmds}</div>` : "")
-    + `<img class="ovcam" alt="" hidden>` + alertHtml(s) + `</div>`;
+function ovSave(l) {
+  const v = { order: l.map(x => x.a), hidden: l.filter(x => !x.on).map(x => x.a) };
+  try { localStorage.setItem("pygmy.overview", JSON.stringify(v)); } catch (e) {}
+  ovRender();
 }
-const OV = { html: {}, cam: {} };
+// A column has its iframe only while in (or near) view: off screen it must stop polling and streaming.
+function ovFrame(a) {
+  const f = document.createElement("iframe");
+  f.loading = "lazy"; f.title = nameOf(a); f.src = "/app?embed=" + encodeURIComponent(a);
+  f.setAttribute("scrolling", "no");  // only the page scrolls: the column grows with the frame's content
+  f.onload = () => ovFit(f);
+  return f;
+}
+// The column takes the content's height and keeps it while unloaded, so nothing jumps.
+function ovFit(f) {
+  const doc = f.contentDocument, col = f.parentElement;
+  if (!col || !doc || !doc.documentElement.classList.contains("embed")) return;
+  // The frame's own ResizeObserver (same origin): it goes away with the frame.
+  new f.contentWindow.ResizeObserver(() => {
+    const h = doc.body.offsetHeight;
+    if (!h || !f.parentElement) return;
+    col.style.minHeight = "0"; col.style.height = h + 2 + "px";  // 2: the column's border
+    ovSlices();
+  }).observe(doc.body);
+}
+// A frame as tall as its content has no viewport of its own: tell it which slice of it is on screen
+// (--vtop, --vh), so that its sheets, toast and full screen camera open there.
+function ovSlices() {
+  const tabs = document.querySelector(".tabs").getBoundingClientRect().top;
+  for (const f of $("ovgrid").querySelectorAll("iframe")) {
+    const root = f.contentDocument && f.contentDocument.documentElement;
+    if (!root) continue;
+    const r = f.getBoundingClientRect(), top = Math.max(0, -r.top), bottom = Math.min(r.height, tabs - r.top);
+    root.style.setProperty("--vtop", top + "px");
+    root.style.setProperty("--vh", Math.max(0, bottom - top) + "px");
+  }
+}
+addEventListener("scroll", ovSlices, { passive: true });
+addEventListener("resize", ovSlices);
+const ovSeen = new IntersectionObserver(es => es.forEach(e => {
+  const col = e.target;
+  clearTimeout(col.ovOff);
+  // Unload after a moment, not at once: scrolling a bit past and back must not restart the camera.
+  if (!e.isIntersecting) col.ovOff = setTimeout(() => col.replaceChildren(), 3000);
+  else if (!col.firstChild) col.appendChild(ovFrame(col.dataset.p));
+}), { rootMargin: "200px 0px" });
+function ovColumn(a) {
+  const col = document.createElement("div");
+  col.className = "ovcol"; col.dataset.p = a;
+  return col;
+}
+function ovDrop(col) { ovSeen.unobserve(col); clearTimeout(col.ovOff); col.remove(); }
+function ovClear() { [...$("ovgrid").children].forEach(ovDrop); }
 function ovPick() {
-  const chosen = ovChosen(), box = $("ovpick"), h = PRINTERS.map(a =>
-    `<label><input type="checkbox" data-a="${esc(a)}"${chosen.includes(a) ? " checked" : ""}> ${esc(nameOf(a))}</label>`).join("");
-  if (box.dataset.html === h) return;
-  box.dataset.html = h; box.innerHTML = h;
-  box.querySelectorAll("input").forEach(i => i.onchange = () => {
-    const on = [...box.querySelectorAll("input:checked")].map(x => x.dataset.a);
-    try { localStorage.setItem("pygmy.overview", JSON.stringify(on)); } catch (e) {}
-    ovTick();
+  const l = ovLayout(), box = $("ovpick"), h = l.map((x, i) =>
+    `<div class="ovitem" data-a="${esc(x.a)}"><label><input type="checkbox"${x.on ? " checked" : ""}> ${esc(nameOf(x.a))}</label>`
+    + `<button class="btn" data-mv="-1" aria-label="Move up"${i ? "" : " disabled"}>↑</button>`
+    + `<button class="btn" data-mv="1" aria-label="Move down"${i < l.length - 1 ? "" : " disabled"}>↓</button></div>`).join("");
+  if (box.dataset.html !== h) { box.dataset.html = h; box.innerHTML = h; }
+}
+// Never moves or rebuilds a column that stays: moving an iframe in the DOM reloads it, so the order is CSS.
+function ovRender() {
+  const l = ovLayout(), grid = $("ovgrid"), on = l.filter(x => x.on).map(x => x.a);
+  for (const c of [...grid.children]) if (!on.includes(c.dataset.p)) ovDrop(c);
+  on.forEach((a, i) => {
+    let col = [...grid.children].find(c => c.dataset.p === a);
+    if (!col) { col = ovColumn(a); grid.appendChild(col); ovSeen.observe(col); }
+    col.style.order = i;
+    if (col.firstChild) col.firstChild.title = nameOf(a);
   });
+  $("ovnone").hidden = !l.length || on.length > 0;
+  ovPick();
+  ovSlices();
 }
-function ovPaint(alias, s) {
-  const grid = $("ovgrid"), h = ovCardHtml(alias, nameOf(alias), s);
-  let el = [...grid.children].find(c => c.dataset.p === alias);
-  if (el && OV.html[alias] === h) return;
-  OV.html[alias] = h;
-  const tpl = document.createElement("template"); tpl.innerHTML = h;
-  const n = tpl.content.firstChild;
-  if (OV.cam[alias]) { const i = n.querySelector(".ovcam"); i.src = OV.cam[alias]; i.hidden = false; }
-  if (el) el.replaceWith(n);
-  else {
-    grid.appendChild(n);
-    const order = ovChosen();  // cards follow the chosen order, not the order the answers arrive in
-    [...grid.children].sort((x, y) => order.indexOf(x.dataset.p) - order.indexOf(y.dataset.p)).forEach(c => grid.appendChild(c));
-  }
-}
-async function ovCam(alias) {
-  try {
-    const r = await fetch("/camera/" + encodeURIComponent(alias), { headers: { "Authorization": "Bearer " + token }, signal: AbortSignal.timeout(10000) });
-    if (!r.ok) return;
-    const url = URL.createObjectURL(await r.blob()), old = OV.cam[alias];
-    OV.cam[alias] = url;
-    const i = document.querySelector(`#ovgrid [data-p="${CSS.escape(alias)}"] .ovcam`);
-    if (i) { i.src = url; i.hidden = false; }
-    if (old) URL.revokeObjectURL(old);
-  } catch (e) {}
-}
-// One request chain per printer: a slow or hung printer only holds back its own card.
-const ovInflight = new Set(), ovAgain = new Set();
-async function ovFetch(a) {
-  if (ovInflight.has(a)) { ovAgain.add(a); return; }  // asked again while busy: fetch once more when this one ends
-  ovInflight.add(a);
-  try {
-    let s = null;
-    try {
-      s = await Promise.race([rpc("status", { printer: a }), new Promise((_, no) => setTimeout(no, 10000))]);
-    } catch (e) {}
-    ovPaint(a, s);
-    if (s) await ovCam(a);
-  } finally {
-    ovInflight.delete(a);
-    if (ovAgain.delete(a)) { delete OV.html[a]; ovFetch(a); }
-  }
-}
+$("ovpick").onchange = e => {
+  const a = e.target.closest(".ovitem").dataset.a;
+  ovSave(ovLayout().map(x => x.a === a ? { a, on: e.target.checked } : x));
+};
+$("ovpick").onclick = e => {
+  const b = e.target.closest("[data-mv]"); if (!b) return;
+  const l = ovLayout(), i = l.findIndex(x => x.a === b.closest(".ovitem").dataset.a), j = i + +b.dataset.mv;
+  if (i < 0 || !l[j]) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  ovSave(l);
+};
+$("ovcustom").onclick = () => { $("ovpick").hidden = !$("ovpick").hidden; };
 // The Overview hides the printer header, so it carries its own Settings button.
 $("ovset").innerHTML = $("setbtn").innerHTML;
 $("ovset").onclick = () => $("setbtn").click();
+// Picks up printers added, removed or renamed while the tab is open.
+let ovSynced = 0;
 function ovTick() {
   if (!token || document.hidden || !$("tab-ov").offsetParent) return;
-  const chosen = ovChosen();
-  for (const c of [...$("ovgrid").children]) if (!chosen.includes(c.dataset.p)) {
-    c.remove(); delete OV.html[c.dataset.p];
-    if (OV.cam[c.dataset.p]) { URL.revokeObjectURL(OV.cam[c.dataset.p]); delete OV.cam[c.dataset.p]; }
-  }
-  ovPick();
-  chosen.forEach(ovFetch);
+  ovRender();
+  ovRoom();
+  // The parent is not polling here: ask for the printer list now and then, for one added elsewhere.
+  if (Date.now() - ovSynced < 30000) return;
+  ovSynced = Date.now();
+  syncPrinters().then(() => { if (!$("tab-ov").hidden) ovRender(); });
 }
+// The one thing the parent still reads here: the room devices, which no column shows.
+async function ovRoom() {
+  try { paintRoom($("ovroom"), (await rpc("status", {})).room || [], ovRoom); } catch (e) {}
+}
+// A new key or Expert mode: the columns read them only when they load.
+function ovReload() { ovClear(); ovTick(); }
 setInterval(ovTick, 5000);
 // Under 900 px the Overview tab button is gone: leave the tab for Printer.
 matchMedia("(min-width: 900px)").addEventListener("change", e => {
@@ -1024,12 +1103,13 @@ function askPairs(reqs) {
     "Allow", false, () => answer(true), "Deny", () => answer(false));
 }
 async function pairPoll() {
-  if (token && !document.hidden) { try { askPairs(await rpc("pair_requests", {})); } catch (e) {} }
+  // Not in Overview columns (embed): the parent page asks, once.
+  if (!EMBED && token && !document.hidden) { try { askPairs(await rpc("pair_requests", {})); } catch (e) {} }
   setTimeout(pairPoll, 2000);
 }
 pairPoll();
 async function poll() {
-  if (token && !document.hidden) {
+  if (token && !document.hidden && $("tab-ov").hidden) {  // on the Overview the columns do their own polling
     try { const st = await rpc("status", {}); render(st); } catch (e) { $("online").textContent = "Pygmy not responding"; }
   }
   setTimeout(poll, 2000);
@@ -1103,10 +1183,11 @@ function xyzFrame(url, own = false) {
   img.src = url;
 }
 async function camera() {
-  if (token && !document.hidden) {
+  // Nothing on the Overview: each column streams its own camera.
+  if (token && !document.hidden && $("tab-ov").hidden) {
     if (camKind === null) await camInfo();
-    if (camKind === "rtsp" && !pc && (await webrtcStart()) === "failed") camKind = "jpeg";
-    if (!pc) {
+    if (camKind === "rtsp" && !pc && $("tab-ov").hidden && (await webrtcStart()) === "failed") camKind = "jpeg";
+    if (!pc && $("tab-ov").hidden) {
       try {
         const r = await fetch("/camera/" + PRINTER, { headers: { "Authorization": "Bearer " + token } });
         if (r.ok) {
@@ -1765,6 +1846,7 @@ setInterval(() => {
 }, 10000);
 // Gestures, only while no sheet is open: pull down from the top to refresh, swipe left/right to change tab.
 (() => {
+  if (EMBED) return;  // in a column a drag scrolls the Overview: no pull to refresh, no tab swipe
   const pill = document.createElement("div");
   pill.style.cssText = "position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;background:var(--panel);color:var(--muted);border:1px solid var(--line);font:12px -apple-system,sans-serif;z-index:99;display:none";
   document.body.appendChild(pill);
@@ -2002,7 +2084,7 @@ async function loadPnInfo() {
     PN.info = await rpc("printer_info", { printer: PN.printer || PRINTER });
     ninfo = PN.info;
     const chosen = [...$("pnprinter").options].find(o => o.value === PN.printer);
-    if (chosen && PN.info.free === false) chosen.textContent = nameOf(PN.printer) + " — Busy";
+    if (chosen && PN.info.free === false) chosen.textContent = nameOf(PN.printer) + (PN.info.power === "off" ? " — Off" : " — Busy");
   } catch (e) { PN.info = null; }
   paintP2();
   pnGcodeGate();
@@ -2019,7 +2101,7 @@ async function pnDefaultPrinter(among = PRINTERS) {
   }
   return last || (among.includes(PRINTER) ? PRINTER : among[0] || PRINTER);
 }
-const pnRememberPrinter = a => { try { localStorage.setItem("pygmy_last_printer", a); } catch (e) {} };
+const pnRememberPrinter = a => rememberPrinter(a, "pygmy_last_printer");
 function paintP2() {
   const i = PN.info;
   $("pnnoams").hidden = !i || !!i.ams_present;
@@ -2313,7 +2395,7 @@ function offerAnswer(q) {
   if (b && !document.hidden) { asked.add(b.id + ":" + b.note); answer(b); }
 }
 async function watchRequests() {
-  if (token && !document.hidden && $("confirm").hidden && $("dev").hidden) {
+  if (!EMBED && token && !document.hidden && $("confirm").hidden && $("dev").hidden) {
     try { offerAnswer((await rpc("print_requests", {})).requests); } catch (e) {}
   }
   setTimeout(watchRequests, 5000);
@@ -2354,14 +2436,18 @@ function pnWarnPaint() {
   $("pnwarn").hidden = !w.length; $("pnwarn").textContent = w.join(" ");
 }
 function pnBusyPaint() {
-  const busy = !!(PN.info && PN.info.free === false);
+  const off = !!(PN.info && PN.info.power === "off");
+  const busy = off || !!(PN.info && PN.info.free === false);
   $("pnacts").hidden = false;
   $("pnprint").hidden = busy;
   $("pnbusy").hidden = !busy;
+  $("pnpoweron").hidden = !(off && powerAcc());
+  if (off) { $("pnbusy").textContent = "Printer off. Turn it on to print, or add this job to its queue."; return; }
   $("pnbusy").textContent = PN.info && PN.info.not_free_reason
     ? `Can't start now: ${PN.info.not_free_reason.replace(/^./, (c) => c.toLowerCase())}. You can add this job to its queue.`
     : "The printer is busy: add this job to its queue.";
 }
+$("pnpoweron").onclick = () => { const a = powerAcc(); if (a && confirm(`Turn on ${nameOf(PN.printer || PRINTER)}?`)) powerOn(a.id); };
 // A sliced file prints only where it was sliced for: with no matching printer there is no PRINT and no queue.
 function pnGcodeGate() {
   if (!PN.gcode || PN.id || !PN.fits || PN.fileId == null) return;  // only an uploaded sliced file, never a request
@@ -2707,12 +2793,14 @@ $("save").onclick = async () => {
   token = v;
   try { localStorage.setItem("pygmy_token", token); } catch (e) {}
   $("login").hidden = true; $("key").value = "";
+  ovReload();
   firstLoad();
 };
 // Printer picker, like Handy: tap the name, pick another printer Pygmy manages.
 function selectPrinter(a) {
+  if (EMBED && a !== EMBED) return;  // an embedded column never changes printer
   stopWebrtc(); camKind = null; camUrls = null;
-  PRINTER = a; try { localStorage.setItem("pygmy.printer", a); } catch (x) {}
+  PRINTER = a; rememberPrinter(a);
   editSlot = null; amsSel = 0; spoolHold = null; slotHold = null;  // per-printer state of the old printer
   // The header picker switches camera and status; an open Print now job keeps its printer (changed only in Print now)
   if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); loadQueue(); }
@@ -2959,9 +3047,11 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   for (const id of ["tab-new", "tab-fil", "tab-ov"]) $(id).hidden = b.dataset.t !== id;
   $("filesview").hidden = true; $("hdr").hidden = b.dataset.t === "tab-new" || b.dataset.t === "tab-ov";  // Print now has its own printer step
   document.querySelector("main").hidden = b.dataset.t !== "main";
+  $("embedback").hidden = !EMBED || b.dataset.t === "main";  // no tab bar in a column: the way back
   if (b.dataset.t === "tab-fil") loadFil();
   if (b.dataset.t === "tab-new") { loadNew(); loadReady(); }
-  if (b.dataset.t === "tab-ov") { ovPick(); ovTick(); }
+  if (b.dataset.t === "tab-ov") { stopWebrtc(); ovTick(); }
+  else ovClear();  // a hidden iframe would keep polling and streaming
   scrollTo(0, 0);
 });
 $("pname").textContent = nameOf(PRINTER);
@@ -3040,7 +3130,7 @@ $("kjog").onclick = e => {
 };
 // Fullscreen camera (the user): pinch to zoom, drag to move, double tap back to 1x, one tap leaves.
 const camBox = document.querySelector(".cam");
-const camIsFull = () => camBox.classList.contains("full") || matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
+const camIsFull = () => camBox.classList.contains("full") || (!EMBED && matchMedia("(orientation: landscape) and (max-height: 500px)").matches);
 let camZ = { s: 1, x: 0, y: 0 }, camT = null, camMoved = false, camTap = 0, camTapT = 0;
 function camApply() {
   const r = camBox.getBoundingClientRect(), lx = (camZ.s - 1) * r.width / 2, ly = (camZ.s - 1) * r.height / 2;
@@ -3275,6 +3365,16 @@ async function powerOn(id) {
 }
 const powerOff = a => { if (!confirm(`Turn off ${nameOf(PRINTER)}?`)) return; powerStop(); paintCamOff(); return accSend(a.id, "off", undefined, "Turned off").then(() => refreshFil()); };
 const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", value === undefined ? { id, action } : { id, action, value }, false), ok);
+// The room devices, in the Printer tab and (once for all columns) in the Overview header.
+function paintRoom(box, room, after) {
+  box.hidden = !room.length;
+  const h = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
+    `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
+    + `<button class="sw ${a.state === "on" ? "on" : ""}" data-roomid="${esc(a.id)}" data-on="${a.state === "on"}"></button></div>`).join("") : "";
+  if (box.dataset.html === h) return;  // a repaint between finger down and up swallows the tap
+  box.dataset.html = h; box.innerHTML = h;
+  for (const b of box.querySelectorAll("[data-roomid]")) b.onclick = () => accSend(b.dataset.roomid, b.dataset.on === "true" ? "off" : "on").then(after);
+}
 function paintAccTiles() {
   const items = extra.accessories || [], room = extra.room || [];
   $("acctiles").hidden = !items.length;
@@ -3283,11 +3383,7 @@ function paintAccTiles() {
     + (a.current != null && a.kind !== "dryer" ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
     + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
   for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { const pw = items.find(a => a.id === t.dataset.accid); if (pw && pw.kind === "power" && (pw.text === "On" || pw.text === "Off")) return pw.text === "On" ? powerOff(pw) : (confirm(`Turn on ${nameOf(PRINTER)}?`) && powerOn(pw.id)); accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
-  $("roomrow").hidden = !room.length;
-  $("roomrow").innerHTML = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
-    `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
-    + `<button class="sw ${a.state === "on" ? "on" : ""}" data-roomid="${esc(a.id)}" data-on="${a.state === "on"}"></button></div>`).join("") : "";
-  for (const b of $("roomrow").querySelectorAll("[data-roomid]")) b.onclick = () => accSend(b.dataset.roomid, b.dataset.on === "true" ? "off" : "on");
+  paintRoom($("roomrow"), room);
   if (!$("accsheet").hidden) paintAccSheet(false);
 }
 function paintAccSheet(force) {
@@ -3571,9 +3667,11 @@ function applyExpert() {
   if (!$("opts").hidden || !$("sets").hidden) paintOpts();
 }
 function setExpert(on) {
+  const was = expert;
   expert = !!on;
   try { localStorage.setItem("pygmy.expert", expert ? "1" : "0"); } catch (e) { expert = false; }
   applyExpert();
+  if (!EMBED && expert !== was) ovReload();
 }
 try { expert = localStorage.getItem("pygmy.expert") === "1"; } catch (e) { expert = false; }
 applyExpert();
@@ -3676,60 +3774,16 @@ $("drygo").onclick = () => {
 $("dryclose").onclick = () => { $("dry").hidden = true; };
 // The person looked at the plate (or the camera) and says it is free: the next print may start.
 $("platefree").onclick = () => act(() => rpc("plate_cleared", {}), "Plate marked clear");
-// printer undefined = the current printer (today's behaviour); the Overview passes its card's alias.
-function answerTap(b, printer) {
+function answerTap(b) {
   if (busy) return;  // a second tap while the first is being sent would answer twice
-  const { code, label } = b.dataset, action = +b.dataset.id, pr = printer ? { printer } : {};
+  const { code, label } = b.dataset, action = +b.dataset.id;
   const send = () => act(async () => {
-    const r = await rpc("prepare_answer", { code, action, ...pr });
-    await rpc("confirm_answer", { token: r.confirm_token, idempotency_key: key(), ...pr });
+    const r = await rpc("prepare_answer", { code, action });
+    await rpc("confirm_answer", { token: r.confirm_token, idempotency_key: key() });
   }, `Sent: ${label}`);
   // Tap = the yes; a safety prompt asks first because the printer may be waiting on a physical check.
   return b.dataset.sec === "1" ? ask(label + "?", { text: "The printer is asking for a safety check. Answer only if you looked." }, label, false, send) : send();
 }
-// Card quick commands: same RPCs as the Printer tab, sent to the card's printer (printer: alias overrides PRINTER).
-const OVSEND = new Set();
-async function ovCmd(c, card, alias) {
-  if (busy || OVSEND.has(alias)) return;  // a second tap while sending must not send twice
-  OVSEND.add(alias);
-  card.querySelectorAll("button").forEach(x => { x.disabled = true; });
-  const pr = { printer: alias }, cmd = c.dataset.ov;
-  const done = () => { OVSEND.delete(alias); delete OV.html[alias]; ovFetch(alias); };
-  try {
-    if (cmd === "pause") await act(() => rpc("pause", { idempotency_key: key(), ...pr }), "Paused");
-    else if (cmd === "resume") await act(() => rpc("resume", { idempotency_key: key(), ...pr }), "Resumed");
-    else if (cmd === "light") {
-      const on = c.dataset.on !== "1";
-      await rpc("set_light", { on, ...pr });
-      // Show the new state now; the printer reports it a moment later, so refresh after that.
-      c.dataset.on = on ? 1 : 0; c.textContent = `Light ${on ? "on" : "off"}`;
-      card.querySelectorAll("button").forEach(x => { x.disabled = false; });
-      return setTimeout(done, 1500);
-    }
-    else if (cmd === "stop") {
-      const r = await rpc("prepare_stop", { ...pr });
-      // The dialog is open: the card is usable again; Yes sends once (the dialog closes), No just leaves it.
-      ask(`Stop ${nameOf(alias)}?`, r, "Yes, stop", true,
-        t => act(() => rpc("confirm_stop", { token: t, idempotency_key: key(), ...pr }), "Print stopped").finally(done));
-      OVSEND.delete(alias); delete OV.html[alias]; return ovFetch(alias);
-    }
-  } catch (e) { toast(e.message); }
-  done();
-}
-$("tab-ov").addEventListener("click", e => {
-  const card = e.target.closest(".ovcard");
-  if (!card || e.target.closest("button:disabled")) return;  // a tap on a locked button must not open the printer
-  const b = e.target.closest("[data-al]"), alias = card.dataset.p, c = e.target.closest("[data-ov]");
-  if (c) return ovCmd(c, card, alias);
-  if (b && b.dataset.al === "answer") {
-    if (busy) return;
-    // Plain answers: lock the card's buttons now so a second tap can't send again; safety ones are guarded by ask().
-    if (b.dataset.sec !== "1") card.querySelectorAll("[data-al]").forEach(x => { x.disabled = true; });
-    return Promise.resolve(answerTap(b, alias)).finally(() => { delete OV.html[alias]; ovFetch(alias); });
-  }
-  selectPrinter(alias);
-  document.querySelector('.tabs [data-t="main"]').click();
-});
 $("alert").onclick = e => {
   const b = e.target.closest("[data-al]"); if (!b) return;
   if (b.dataset.al === "answer") return answerTap(b);

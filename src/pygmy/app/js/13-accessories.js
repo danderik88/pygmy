@@ -154,6 +154,16 @@ async function powerOn(id) {
 }
 const powerOff = a => { if (!confirm(`Turn off ${nameOf(PRINTER)}?`)) return; powerStop(); paintCamOff(); return accSend(a.id, "off", undefined, "Turned off").then(() => refreshFil()); };
 const accSend = (id, action, value, ok) => act(() => rpc("accessory_command", value === undefined ? { id, action } : { id, action, value }, false), ok);
+// The room devices, in the Printer tab and (once for all columns) in the Overview header.
+function paintRoom(box, room, after) {
+  box.hidden = !room.length;
+  const h = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
+    `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
+    + `<button class="sw ${a.state === "on" ? "on" : ""}" data-roomid="${esc(a.id)}" data-on="${a.state === "on"}"></button></div>`).join("") : "";
+  if (box.dataset.html === h) return;  // a repaint between finger down and up swallows the tap
+  box.dataset.html = h; box.innerHTML = h;
+  for (const b of box.querySelectorAll("[data-roomid]")) b.onclick = () => accSend(b.dataset.roomid, b.dataset.on === "true" ? "off" : "on").then(after);
+}
 function paintAccTiles() {
   const items = extra.accessories || [], room = extra.room || [];
   $("acctiles").hidden = !items.length;
@@ -162,11 +172,7 @@ function paintAccTiles() {
     + (a.current != null && a.kind !== "dryer" ? `<span class="tgt">${Math.round(a.current * 10) / 10} °C now</span>` : "")
     + (a.reason || a.error ? `<span class="note bad">${esc(a.reason || a.error)}</span>` : "") + `</button>`).join("");
   for (const t of $("acctiles").querySelectorAll("[data-accid]")) t.onclick = () => { const pw = items.find(a => a.id === t.dataset.accid); if (pw && pw.kind === "power" && (pw.text === "On" || pw.text === "Off")) return pw.text === "On" ? powerOff(pw) : (confirm(`Turn on ${nameOf(PRINTER)}?`) && powerOn(pw.id)); accOpen = t.dataset.accid; paintAccSheet(true); $("accsheet").hidden = false; };
-  $("roomrow").hidden = !room.length;
-  $("roomrow").innerHTML = room.length ? `<p class="note" style="margin: 0">Room</p>` + room.map(a =>
-    `<div class="row"><span>${esc(a.name)}${a.reason || a.error ? ` <small class="note bad">· ${esc(a.reason || a.error)}</small>` : ""}</span>`
-    + `<button class="sw ${a.state === "on" ? "on" : ""}" data-roomid="${esc(a.id)}" data-on="${a.state === "on"}"></button></div>`).join("") : "";
-  for (const b of $("roomrow").querySelectorAll("[data-roomid]")) b.onclick = () => accSend(b.dataset.roomid, b.dataset.on === "true" ? "off" : "on");
+  paintRoom($("roomrow"), room);
   if (!$("accsheet").hidden) paintAccSheet(false);
 }
 function paintAccSheet(force) {

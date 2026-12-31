@@ -11,9 +11,11 @@ function applyExpert() {
   if (!$("opts").hidden || !$("sets").hidden) paintOpts();
 }
 function setExpert(on) {
+  const was = expert;
   expert = !!on;
   try { localStorage.setItem("pygmy.expert", expert ? "1" : "0"); } catch (e) { expert = false; }
   applyExpert();
+  if (!EMBED && expert !== was) ovReload();
 }
 try { expert = localStorage.getItem("pygmy.expert") === "1"; } catch (e) { expert = false; }
 applyExpert();
@@ -116,60 +118,16 @@ $("drygo").onclick = () => {
 $("dryclose").onclick = () => { $("dry").hidden = true; };
 // The person looked at the plate (or the camera) and says it is free: the next print may start.
 $("platefree").onclick = () => act(() => rpc("plate_cleared", {}), "Plate marked clear");
-// printer undefined = the current printer (today's behaviour); the Overview passes its card's alias.
-function answerTap(b, printer) {
+function answerTap(b) {
   if (busy) return;  // a second tap while the first is being sent would answer twice
-  const { code, label } = b.dataset, action = +b.dataset.id, pr = printer ? { printer } : {};
+  const { code, label } = b.dataset, action = +b.dataset.id;
   const send = () => act(async () => {
-    const r = await rpc("prepare_answer", { code, action, ...pr });
-    await rpc("confirm_answer", { token: r.confirm_token, idempotency_key: key(), ...pr });
+    const r = await rpc("prepare_answer", { code, action });
+    await rpc("confirm_answer", { token: r.confirm_token, idempotency_key: key() });
   }, `Sent: ${label}`);
   // Tap = the yes; a safety prompt asks first because the printer may be waiting on a physical check.
   return b.dataset.sec === "1" ? ask(label + "?", { text: "The printer is asking for a safety check. Answer only if you looked." }, label, false, send) : send();
 }
-// Card quick commands: same RPCs as the Printer tab, sent to the card's printer (printer: alias overrides PRINTER).
-const OVSEND = new Set();
-async function ovCmd(c, card, alias) {
-  if (busy || OVSEND.has(alias)) return;  // a second tap while sending must not send twice
-  OVSEND.add(alias);
-  card.querySelectorAll("button").forEach(x => { x.disabled = true; });
-  const pr = { printer: alias }, cmd = c.dataset.ov;
-  const done = () => { OVSEND.delete(alias); delete OV.html[alias]; ovFetch(alias); };
-  try {
-    if (cmd === "pause") await act(() => rpc("pause", { idempotency_key: key(), ...pr }), "Paused");
-    else if (cmd === "resume") await act(() => rpc("resume", { idempotency_key: key(), ...pr }), "Resumed");
-    else if (cmd === "light") {
-      const on = c.dataset.on !== "1";
-      await rpc("set_light", { on, ...pr });
-      // Show the new state now; the printer reports it a moment later, so refresh after that.
-      c.dataset.on = on ? 1 : 0; c.textContent = `Light ${on ? "on" : "off"}`;
-      card.querySelectorAll("button").forEach(x => { x.disabled = false; });
-      return setTimeout(done, 1500);
-    }
-    else if (cmd === "stop") {
-      const r = await rpc("prepare_stop", { ...pr });
-      // The dialog is open: the card is usable again; Yes sends once (the dialog closes), No just leaves it.
-      ask(`Stop ${nameOf(alias)}?`, r, "Yes, stop", true,
-        t => act(() => rpc("confirm_stop", { token: t, idempotency_key: key(), ...pr }), "Print stopped").finally(done));
-      OVSEND.delete(alias); delete OV.html[alias]; return ovFetch(alias);
-    }
-  } catch (e) { toast(e.message); }
-  done();
-}
-$("tab-ov").addEventListener("click", e => {
-  const card = e.target.closest(".ovcard");
-  if (!card || e.target.closest("button:disabled")) return;  // a tap on a locked button must not open the printer
-  const b = e.target.closest("[data-al]"), alias = card.dataset.p, c = e.target.closest("[data-ov]");
-  if (c) return ovCmd(c, card, alias);
-  if (b && b.dataset.al === "answer") {
-    if (busy) return;
-    // Plain answers: lock the card's buttons now so a second tap can't send again; safety ones are guarded by ask().
-    if (b.dataset.sec !== "1") card.querySelectorAll("[data-al]").forEach(x => { x.disabled = true; });
-    return Promise.resolve(answerTap(b, alias)).finally(() => { delete OV.html[alias]; ovFetch(alias); });
-  }
-  selectPrinter(alias);
-  document.querySelector('.tabs [data-t="main"]').click();
-});
 $("alert").onclick = e => {
   const b = e.target.closest("[data-al]"); if (!b) return;
   if (b.dataset.al === "answer") return answerTap(b);

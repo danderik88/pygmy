@@ -5,6 +5,7 @@
   <div><button class="picker" id="pick"><h1 id="pname">–</h1><span>▾</span></button><div class="online" id="online">Connecting…</div></div>
   <button class="gear" id="setbtn" aria-label="Settings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
 </div>
+<button class="lnk" id="embedback" onclick="document.querySelector('.tabs [data-t=main]').click()" hidden>‹ Back</button>
 <main>
 
   <div class="pager" id="pager">
@@ -219,6 +220,7 @@
           <p id="pnmeta" style="margin:0"></p>
           <p class="note" id="pnwarn" hidden></p>
           <p class="note" id="pnbusy" hidden>The printer is busy: add this job to its queue.</p>
+          <button class="btn primary" id="pnpoweron" hidden>Power on</button>
           <div id="pnacts"><button class="btn primary" id="pnprint">Print</button><p class="sublinks"><button class="lnk" id="pnqueue">Add to queue ▸</button></p></div>
         </div>
       </div>
@@ -256,8 +258,9 @@
 </section>
 
 <section class="pane" id="tab-ov" hidden>
-  <div class="head"><h2>Overview</h2><button class="gear" id="ovset" aria-label="Settings"></button></div>
-  <div class="ovpick" id="ovpick"></div>
+  <div class="head"><h2>Overview</h2><div id="ovroom" hidden></div><button class="lnk" id="ovcustom">Customize</button><button class="gear" id="ovset" aria-label="Settings"></button></div>
+  <div class="ovpick" id="ovpick" hidden></div>
+  <p class="ovnone" id="ovnone" hidden>No printer selected. Choose which ones to show.</p>
   <div class="ovgrid" id="ovgrid"></div>
 </section>
 

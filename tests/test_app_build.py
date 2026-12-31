@@ -24,3 +24,10 @@ class AppBuildTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PrintNowPowerOffWiredTest(unittest.TestCase):
+    def test_printer_off_message_and_power_on_button(self):
+        html = (pathlib.Path(__file__).resolve().parent.parent / "src/pygmy/app.html").read_text()
+        for needle in ('id="pnpoweron"', "Printer off. Turn it on to print", 'info.power === "off" ? " — Off"'):
+            self.assertIn(needle, html)

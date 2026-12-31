@@ -1,159 +1,187 @@
-"""Task 1: the Overview tab shows one card per printer on wide windows."""
+"""The Overview tab shows one full Printer column (an embed iframe) per printer on wide windows."""
 import json
+import re
 import shutil
 import subprocess
-import tempfile
-import re
 import unittest
 from pathlib import Path
 
 PAGE = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read_text()
 
 
-def _node(expr, pre=""):
-    fns = "".join(re.search(rf"\nfunction {n}\(.*?\n\}}\n", PAGE, re.S).group(0) for n in ("alertHtml", "chamberText", "ovChosen", "ovCardHtml"))
-    sp = re.search(r"\nconst SPEED = .*?;\n", PAGE).group(0) + re.search(r"\nconst slotCol = .*?;\n", PAGE).group(0)
-    st = re.search(r"\nconst STATE = .*?;\n", PAGE).group(0)
-    esc = re.search(r"\nconst esc = .*?;\n", PAGE).group(0)
-    code = st + sp + esc + "\nlet PRINTERS = ['a1','p1s'];\n" + pre + fns + f"\nconsole.log(JSON.stringify({expr}));\n"
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "ov.js"
-        path.write_text(code)
-        run = subprocess.run([shutil.which("node"), str(path)], capture_output=True, text=True)
-    assert run.returncode == 0, run.stderr
-    return json.loads(run.stdout)
+def _fn(name):
+    return re.search(rf"\nfunction {name}\(.*?\n\}}\n", PAGE, re.S).group(0)
 
 
-class OverviewPage(unittest.TestCase):
-    def test_tab_and_layout_strings(self):
-        for s in ('data-t="tab-ov"', "pygmy.overview", "min-width: 900px", "auto-fill", "minmax(320px, 1fr)", 'id="tab-ov"'):
+class OverviewColumns(unittest.TestCase):
+    def test_tab_and_grid(self):
+        for s in ('data-t="tab-ov"', 'id="tab-ov"', 'id="ovset"', "min-width: 900px",
+                  "repeat(auto-fill, minmax(max(360px, calc((100% - 4 * 14px) / 5)), 1fr))", "max-width: 2256px",
+                  ".ovpick { position: absolute;",
+                  "No printer selected. Choose which ones to show."):
             self.assertIn(s, PAGE)
-
-    def test_tab_wired_in_switch_lists(self):
-        self.assertGreaterEqual(PAGE.count('"tab-ov"'), 4)
         self.assertIn("setInterval(ovTick, 5000)", PAGE)
 
-    def test_camera_url_revoked(self):
-        self.assertIn("URL.revokeObjectURL(old)", PAGE[PAGE.index("async function ovCam"):])
+    def test_old_cards_are_gone(self):
+        for s in ("ovCardHtml", "ovCam", "ovFetch", "ovCmd", "ovcard"):
+            self.assertNotIn(s, PAGE)
+
+    def test_column_is_a_lazy_embed_iframe(self):
+        body = _fn("ovFrame")
+        self.assertIn('document.createElement("iframe")', body)
+        self.assertIn('"/app?embed=" + encodeURIComponent(a)', body)
+        self.assertIn('loading = "lazy"', body)
+        self.assertIn("new IntersectionObserver", PAGE)
+        self.assertIn('rootMargin: "200px 0px"', PAGE)
+        self.assertIn("col.replaceChildren()", PAGE)
+
+    def test_render_reorders_with_css_and_keeps_iframes(self):
+        body = _fn("ovRender")
+        self.assertIn("style.order", body)
+        self.assertIn("ovDrop(c)", body)
+        for s in ("innerHTML", "replaceWith", "insertBefore", ".src"):
+            self.assertNotIn(s, body.replace("ovPick()", ""))
+
+    def test_column_follows_its_content_so_only_the_page_scrolls(self):
+        self.assertIn('f.setAttribute("scrolling", "no")', _fn("ovFrame"))
+        self.assertIn("new f.contentWindow.ResizeObserver", _fn("ovFit"))
+        self.assertIn('addEventListener("scroll", ovSlices', PAGE)
+        self.assertRegex(PAGE, r"\.ovgrid \{[^}]*align-items: start")
+        self.assertRegex(PAGE, r"html\.embed body \{[^}]*min-height: 0")
+        self.assertIn("html.embed .sheet, html.embed #bigthumb, html.embed .cam.full { top: var(--vtop, 0px)", PAGE)
+        for s in ("html.embed .sheet > div { max-height: var(--vh", "html.embed .toast { top: calc(var(--vtop"):
+            self.assertIn(s, PAGE)
+        self.assertIn("if (EMBED) return;  // in a column a drag", PAGE)
+
+    def test_column_controls_are_compact_only_in_embed(self):
+        for s in ("html.embed .grid { grid-template-columns: repeat(3, minmax(0, 1fr))",
+                  "html.embed .tile.tall { grid-row: auto", "grid-auto-rows: 76px", "html.embed .job { height: 128px", "html.embed .dots { position: absolute",
+                  '$("skipobj").textContent = "Skip"'):
+            self.assertIn(s, PAGE)
+        self.assertIn(".grid { display: grid; grid-template-columns: 1fr 1fr;", PAGE)
+
+    def test_room_devices_once_in_the_header_not_in_every_column(self):
+        self.assertIn('id="ovroom"', PAGE)
+        self.assertRegex(PAGE, r"html\.embed #roomrow \{ display: none !important")
+        self.assertIn('paintRoom($("ovroom")', PAGE)
+        self.assertIn('paintRoom($("roomrow"), room);', PAGE)
+        self.assertIn("ovRoom();", _fn("ovTick"))
+
+    def test_leaving_the_tab_drops_the_iframes(self):
+        self.assertIn("else ovClear();", PAGE)
+
+    def test_columns_do_not_repeat_app_wide_dialogs(self):
+        for name in ("pairPoll", "watchRequests"):
+            body = re.search(rf"\nasync function {name}\(.*?\n\}}\n", PAGE, re.S).group(0)
+            self.assertIn("!EMBED", body)
+
+
+    def test_new_key_and_expert_reload_the_columns(self):
+        self.assertIn('$("key").value = "";\n  ovReload();', PAGE)
+        self.assertIn("if (!EMBED && expert !== was) ovReload();", PAGE)
+        self.assertIn("syncPrinters().then(", _fn("ovTick"))
 
 
 @unittest.skipUnless(shutil.which("node"), "node not on PATH")
-class OverviewRender(unittest.TestCase):
-    def test_card_shows_state_progress_temps(self):
-        s = {"state": "RUNNING", "progress": 42, "temperatures": {"nozzle": 220, "bed": 60}}
-        h = _node(f'ovCardHtml("a1","A1",{json.dumps(s)})')
-        for x in ('data-p="a1"', "42%", "220", "60", "printing", 'class="ovcam"', 'class="ovcard"'):
-            self.assertIn(x, h)
+class ParentLoops(unittest.TestCase):
+    """Runs the parent's poll loops with stubs."""
 
-    def test_card_has_alert(self):
-        s = {"state": "PAUSE", "attention": [{"code": "c", "description": "Check nozzle", "answers": [{"id": 1, "label": "Done"}]}]}
-        h = _node(f'ovCardHtml("a1","A1",{json.dumps(s)})')
-        self.assertIn("Check nozzle", h)
-        self.assertIn('data-al="answer"', h)
+    def run_loop(self, name, embed="", token="k", hidden=False, overview=False, fail=False):
+        body = re.search(rf"\nasync function {name}\(.*?\n\}}\n", PAGE, re.S).group(0)
+        code = (f"const EMBED = {json.dumps(embed)}, token = {json.dumps(token)}, calls = [];\n"
+                f"const document = {{ hidden: {json.dumps(hidden)} }};\n"
+                f"const $ = id => ({{ hidden: {json.dumps(not overview)} }});\n"
+                "let again = 0;\nconst setTimeout = () => { again++; };\n"
+                f"const rpc = async n => {{ calls.push(n); if ({json.dumps(fail)}) throw new Error('x'); return []; }};\n"
+                "const askPairs = () => {}, render = () => {};\n" + body +
+                f"{name}().then(() => console.log(JSON.stringify([calls, again])));\n")
+        run = subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
 
-    def test_running_card_job_filament_data(self):
-        s = {"state": "RUNNING", "progress": 10, "subtask_name": "benchy<b>", "layer_num": 5, "total_layers": 50, "remaining_time": 42,
-             "chamber_temp": 38.4, "speed_level": 3, "fans": {"part": 70}, "spaghetti": {"verdict": "warning"},
-             "ams_units": [{"unit": "0", "slots": [{"slot": "A1", "material": "PLA", "color": "ff0000", "active": True},
-                                                    {"slot": "A2", "empty": True}]}]}
-        h = _node(f'ovCardHtml("a1","A1",{json.dumps(s)})')
-        for x in ("benchy&#60;b&#62;", "Layer 5/50", "−42 min", 'class="ovchip on"', "PLA", "Chamber 38 °C", "Sport", "Fan 70 %", "spaghetti"):
-            self.assertIn(x, h)
-        self.assertNotIn("benchy<b>", h)
+    def test_pair_poll_asks_and_always_reschedules(self):
+        self.assertEqual(self.run_loop("pairPoll"), [["pair_requests"], 1])
+        self.assertEqual(self.run_loop("pairPoll", overview=True), [["pair_requests"], 1])
+        self.assertEqual(self.run_loop("pairPoll", fail=True), [["pair_requests"], 1])
+        for kw in ({"embed": "a1"}, {"token": None}, {"hidden": True}):
+            self.assertEqual(self.run_loop("pairPoll", **kw), [[], 1], kw)
 
-    def test_idle_card_has_no_job_row_or_junk(self):
-        h = _node('ovCardHtml("a1","A1",{"state":"IDLE","connected":true})')
-        for x in ("undefined", "NaN", "null", "Layer", "ovchip", "ovrow"):
-            self.assertNotIn(x, h)
-
-    def test_klipper_card_has_no_chips(self):
-        s = {"state": "RUNNING", "subtask_name": "x.gcode", "chamber_temp": None, "fans": {"part": 50, "aux": None}}
-        h = _node(f'ovCardHtml("k","K",{json.dumps(s)})')
-        self.assertNotIn("ovchip", h)
-        self.assertNotIn("undefined", h)
-        self.assertNotIn("NaN", h)
-
-    def test_command_buttons_by_state(self):
-        def h(st, extra=None):
-            return _node(f'ovCardHtml("a1","A1",{json.dumps({"state": st, **(extra or {})})})')
-        r, p, i = h("RUNNING"), h("PAUSE"), h("IDLE")
-        self.assertIn('data-ov="pause"', r); self.assertIn('data-ov="stop"', r); self.assertNotIn('data-ov="resume"', r)
-        self.assertIn('data-ov="resume"', p); self.assertIn('data-ov="stop"', p); self.assertNotIn('data-ov="pause"', p)
-        self.assertNotIn("data-ov=", i)
-        self.assertNotIn('data-ov="light"', r)
-        self.assertIn('data-ov="light"', h("IDLE", {"chamber_light": True}))
-        self.assertIn('data-ov="light"', h("IDLE", {"lights": [{"name": "chamber", "on": False}]}))
-
-    def test_external_spool_chip_and_guards(self):
-        h = _node('ovCardHtml("a1","A1",{"state":"IDLE","spool":{"material":"PETG","color":"00ff00"}})')
-        self.assertIn("PETG", h); self.assertIn("background:#00ff00", h)
-        h = _node('ovCardHtml("a1","A1",{"state":"IDLE","spool":{"material":"PLA","color":"red;x\\"><b>"}})')
-        self.assertIn("background:#8e9196", h); self.assertNotIn("<b>", h)
-        h = _node('ovCardHtml("a1","A1",{"state":"RUNNING","remaining_time":"<i>","chamber_temp":0})')
-        self.assertNotIn("<i>", h); self.assertNotIn("Chamber", h); self.assertNotIn("NaN", h)
-
-    def test_ams_slot_color_is_hex_checked(self):
-        s = {"state": "IDLE", "ams_units": [{"unit": "0", "slots": [{"slot": "A1", "material": "PLA", "color": "\"><b>x"}]}]}
-        h = _node(f'ovCardHtml("a1","A1",{json.dumps(s)})')
-        self.assertNotIn('"><b>x', h)
-        self.assertIn("background:#8e9196", h)
-
-    def test_null_status_not_responding(self):
-        self.assertIn("Not responding", _node('ovCardHtml("a1","A1",null)'))
-
-    def test_chosen_filters_removed_and_defaults_to_all(self):
-        ls = "const localStorage = { getItem: () => %s };\n"
-        self.assertEqual(_node("ovChosen()", ls % json.dumps('["x","a1"]')), ["a1"])
-        self.assertEqual(_node("ovChosen()", ls % "null"), ["a1", "p1s"])
+    def test_status_poll_pauses_on_the_overview(self):
+        self.assertEqual(self.run_loop("poll"), [["status"], 1])
+        self.assertEqual(self.run_loop("poll", overview=True), [[], 1])
 
 
-class OverviewTaps(unittest.TestCase):
-    def test_answer_tap_extracted(self):
-        self.assertIn("function answerTap(b, printer)", PAGE)
-        self.assertIn("return answerTap(b);", PAGE)
-        body = PAGE[PAGE.index("function answerTap"):PAGE.index('$("tab-ov").addEventListener')]
-        self.assertIn('rpc("prepare_answer", { code, action, ...pr })', body)
-        self.assertIn("idempotency_key: key(), ...pr", body)
-        self.assertIn("if (busy) return;", body)
-        self.assertIn('b.dataset.sec === "1" ? ask(', body)
+@unittest.skipUnless(shutil.which("node"), "node not on PATH")
+class OverviewLayout(unittest.TestCase):
+    def layout(self, stored):
+        code = ("let PRINTERS = ['a', 'b', 'c'];\n"
+                f"const localStorage = {{ getItem: () => {json.dumps(stored)} }};\n" + _fn("ovLayout")
+                + "console.log(JSON.stringify(ovLayout().map(x => [x.a, x.on])));\n")
+        run = subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        return json.loads(run.stdout)
 
-    def test_card_click_handler(self):
-        h = PAGE[PAGE.index('$("tab-ov").addEventListener'):]
-        self.assertIn("answerTap(b, alias)", h)
-        self.assertIn("selectPrinter(alias)", h)
-        self.assertIn("""'.tabs [data-t="main"]'""", h)
+    def test_no_value_shows_all_in_server_order(self):
+        for stored in (None, "not json", "7", "null"):
+            self.assertEqual(self.layout(stored), [["a", True], ["b", True], ["c", True]])
 
-    def test_tick_guard(self):
-        self.assertNotIn("ovBusy", PAGE)
-        self.assertIn("const ovInflight = new Set()", PAGE)
-        self.assertIn("if (ovInflight.has(a)) { ovAgain.add(a); return; }", PAGE)
-        self.assertIn("ovInflight.delete(a);\n    if (ovAgain.delete(a))", PAGE)
+    def test_legacy_list_keeps_order_and_appends_the_rest_shown(self):
+        self.assertEqual(self.layout('["b","a"]'), [["b", True], ["a", True], ["c", True]])
 
-    def test_ten_second_timeouts(self):
-        self.assertIn("signal: AbortSignal.timeout(10000)", PAGE)
-        self.assertIn('Promise.race([rpc("status", { printer: a })', PAGE)
-        self.assertIn("setTimeout(no, 10000)", PAGE)
-        self.assertIn("encodeURIComponent(alias)", PAGE)
+    def test_hidden_printer_is_off(self):
+        stored = json.dumps({"order": ["c", "a", "b"], "hidden": ["a"]})
+        self.assertEqual(self.layout(stored), [["c", True], ["a", False], ["b", True]])
 
-    def test_card_answer_disables_buttons(self):
-        self.assertIn('card.querySelectorAll("[data-al]").forEach(x => { x.disabled = true; })', PAGE)
-        self.assertIn("answerTap(b, alias)", PAGE)
-        self.assertIn("ovFetch(alias)", PAGE)
+    def test_unknown_alias_is_dropped(self):
+        stored = json.dumps({"order": ["x", "b", "b"], "hidden": ["y"]})
+        self.assertEqual(self.layout(stored), [["b", True], ["a", True], ["c", True]])
 
-    def test_card_commands_go_to_card_printer(self):
-        body = re.search(r"async function ovCmd\(.*?\n\}\n", PAGE, re.S).group(0)
-        for rpc in ('rpc("pause"', 'rpc("resume"', 'rpc("set_light"', 'rpc("prepare_stop"', 'rpc("confirm_stop"'):
-            self.assertRegex(body, re.escape(rpc) + r"[^\n]*\.\.\.pr|" + re.escape(rpc) + r"[^\n]*\bpr\b")
-        self.assertIn("nameOf(alias)", body)
-        self.assertIn("ask(", body)
-        self.assertIn("OVSEND.has(alias)", body)
-        self.assertIn("ovFetch(alias)", body)
-        self.assertIn("x.disabled = true", body)
 
-    def test_round3_fixes(self):
-        self.assertIn('id="ovset"', PAGE)
-        self.assertIn('button:disabled")) return;', PAGE)
-        self.assertIn("return setTimeout(done, 1500);", PAGE)
+class EmbedModeTest(unittest.TestCase):
+    """app?embed=<alias>: one locked printer in an iframe column."""
+
+    def test_embed_const_locks_printer(self):
+        self.assertIn('const EMBED = new URLSearchParams(location.search).get("embed") || "";', PAGE)
+        self.assertIn('PRINTER = EMBED; document.documentElement.classList.add("embed")', PAGE)
+        self.assertIn('!EMBED && new URLSearchParams(location.search).get("printer")', PAGE)
+        self.assertIn("if (EMBED && a !== EMBED) return;", PAGE)
+
+    def test_saved_printer_written_only_through_helper(self):
+        helper = re.search(r"\nfunction rememberPrinter\(.*?\n\}\n", PAGE, re.S).group(0)
+        self.assertIn("if (EMBED) return;", helper)
+        for key in ("pygmy.printer", "pygmy_last_printer"):
+            self.assertNotIn(f'setItem("{key}"', PAGE)
+        self.assertEqual(PAGE.count("rememberPrinter("), 4)  # the helper and its three writers
+
+    def test_embed_css_hides_chrome(self):
+        rules = " ".join(re.findall(r"([^{}]*)\{[^{}]*display: none !important[^{}]*\}", PAGE))
+        for sel in ("html.embed #hdr", "html.embed .tabs", "html.embed #pick", "html.embed #login"):
+            self.assertIn(sel, rules)
+        self.assertRegex(PAGE, r"html\.embed main[^{]*\{[^}]*max-width: none")
+
+    def test_short_viewport_rule_skips_embed(self):
+        block = PAGE[PAGE.index("@media (orientation: landscape) and (max-height: 500px) {"):]
+        block = block[:block.index("\n}\n")]
+        for line in block.splitlines()[1:]:
+            self.assertTrue(line.strip().startswith("html:not(.embed) "), line)
+        self.assertIn('(!EMBED && matchMedia("(orientation: landscape) and (max-height: 500px)").matches)', PAGE)
+
+    def test_back_button_leaves_other_tabs(self):
+        self.assertIn('id="embedback"', PAGE)
+        self.assertIn('$("embedback").hidden = !EMBED || b.dataset.t === "main";', PAGE)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not on PATH")
+class EmbedStorage(unittest.TestCase):
+    def test_helper_writes_nothing_in_embed(self):
+        helper = re.search(r"\nfunction rememberPrinter\(.*?\n\}\n", PAGE, re.S).group(0)
+        for embed, want in (("", [["pygmy.printer", "a1"], ["pygmy_last_printer", "a1"]]), ("a1", [])):
+            code = (f"const EMBED = {json.dumps(embed)}, seen = [];\n"
+                    "const localStorage = { setItem: (k, v) => seen.push([k, v]) };\n" + helper +
+                    'rememberPrinter("a1"); rememberPrinter("a1", "pygmy_last_printer");\nconsole.log(JSON.stringify(seen));\n')
+            run = subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout), want)
 
 
 if __name__ == "__main__":

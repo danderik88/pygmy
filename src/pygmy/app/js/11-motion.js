@@ -72,7 +72,7 @@ $("kjog").onclick = e => {
 };
 // Fullscreen camera (the user): pinch to zoom, drag to move, double tap back to 1x, one tap leaves.
 const camBox = document.querySelector(".cam");
-const camIsFull = () => camBox.classList.contains("full") || matchMedia("(orientation: landscape) and (max-height: 500px)").matches;
+const camIsFull = () => camBox.classList.contains("full") || (!EMBED && matchMedia("(orientation: landscape) and (max-height: 500px)").matches);
 let camZ = { s: 1, x: 0, y: 0 }, camT = null, camMoved = false, camTap = 0, camTapT = 0;
 function camApply() {
   const r = camBox.getBoundingClientRect(), lx = (camZ.s - 1) * r.width / 2, ly = (camZ.s - 1) * r.height / 2;

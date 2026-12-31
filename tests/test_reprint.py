@@ -62,6 +62,22 @@ class ReprintTest(PrintStartTest):
         self.upload_ftp.assert_called_once()
         self.assertEqual(server.print_history("a1", 5)[0]["file_id"], str(file_id))
 
+    def test_reprint_damaged_printer_copy_uses_the_library(self):
+        # A P2S served a file of zeros for files it lists: Pygmy's own copy prints the same job.
+        file_id = self.upload()["file_id"]
+        server.record_print("a1", "cubo.gcode.3mf", file_id)
+        self.listing([{"name": "cubo.gcode.3mf", "path": "cubo.gcode.3mf", "when": 1, "result": None, "on_printer": True}])
+        self.download.return_value = b"\x00" * 4096
+        token = payload(self.reprint())["confirm_token"]
+        self.confirm(token)
+        self.upload_ftp.assert_called_once()
+
+    def test_reprint_damaged_printer_copy_without_library_says_why(self):
+        self.listing([{"name": "cubo.gcode.3mf", "path": "cubo.gcode.3mf", "when": 1, "result": None, "on_printer": True}])
+        self.download.return_value = b"\x00" * 4096
+        with self.assertRaisesRegex(server.ToolError, "is damaged, and Pygmy has no copy"):
+            self.reprint()
+
     def test_reprint_nothing_left_says_why(self):
         self.listing([])
         with self.assertRaisesRegex(server.ToolError, "no longer on .* and Pygmy has no copy"):

@@ -117,12 +117,14 @@ $("save").onclick = async () => {
   token = v;
   try { localStorage.setItem("pygmy_token", token); } catch (e) {}
   $("login").hidden = true; $("key").value = "";
+  ovReload();
   firstLoad();
 };
 // Printer picker, like Handy: tap the name, pick another printer Pygmy manages.
 function selectPrinter(a) {
+  if (EMBED && a !== EMBED) return;  // an embedded column never changes printer
   stopWebrtc(); camKind = null; camUrls = null;
-  PRINTER = a; try { localStorage.setItem("pygmy.printer", a); } catch (x) {}
+  PRINTER = a; rememberPrinter(a);
   editSlot = null; amsSel = 0; spoolHold = null; slotHold = null;  // per-printer state of the old printer
   // The header picker switches camera and status; an open Print now job keeps its printer (changed only in Print now)
   if (!PN.id && !PN.fileId) { PN.printer = a; PN.slots = []; PN.info = null; paintPrinterOptions(); paintSteps(); loadQueue(); }
@@ -369,9 +371,11 @@ document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
   for (const id of ["tab-new", "tab-fil", "tab-ov"]) $(id).hidden = b.dataset.t !== id;
   $("filesview").hidden = true; $("hdr").hidden = b.dataset.t === "tab-new" || b.dataset.t === "tab-ov";  // Print now has its own printer step
   document.querySelector("main").hidden = b.dataset.t !== "main";
+  $("embedback").hidden = !EMBED || b.dataset.t === "main";  // no tab bar in a column: the way back
   if (b.dataset.t === "tab-fil") loadFil();
   if (b.dataset.t === "tab-new") { loadNew(); loadReady(); }
-  if (b.dataset.t === "tab-ov") { ovPick(); ovTick(); }
+  if (b.dataset.t === "tab-ov") { stopWebrtc(); ovTick(); }
+  else ovClear();  // a hidden iframe would keep polling and streaming
   scrollTo(0, 0);
 });
 $("pname").textContent = nameOf(PRINTER);

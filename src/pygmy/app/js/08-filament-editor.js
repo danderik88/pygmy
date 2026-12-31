@@ -279,6 +279,7 @@ setInterval(() => {
 }, 10000);
 // Gestures, only while no sheet is open: pull down from the top to refresh, swipe left/right to change tab.
 (() => {
+  if (EMBED) return;  // in a column a drag scrolls the Overview: no pull to refresh, no tab swipe
   const pill = document.createElement("div");
   pill.style.cssText = "position:fixed;top:calc(env(safe-area-inset-top) + 8px);left:50%;transform:translateX(-50%);padding:4px 12px;border-radius:99px;background:var(--panel);color:var(--muted);border:1px solid var(--line);font:12px -apple-system,sans-serif;z-index:99;display:none";
   document.body.appendChild(pill);

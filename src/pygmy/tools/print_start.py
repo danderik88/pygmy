@@ -248,16 +248,22 @@ def tool_prepare_reprint(app, args):
                                           **photo_kw, **spools,
                                           thumb=base64.b64encode(png).decode() if isinstance(png, bytes) else None)
             return [image_content(jpeg)] + text if photo else text
-    found = _reprint_download(app, alias, link, name)
-    if found is None:
+    def library_copy(why):  # Pygmy's own copy of the newest job with this name, if it still exists
         key = _job_key(name)
         newest = next((h for h in print_history(app, alias, 500) if _job_key(h["name"]) == key), None)  # the row printer_files shows
         file_id = newest["file_id"] if newest and newest["file_id"] and library.exists(newest["file_id"]) else None
         if file_id is None:
-            raise ToolError(f"Can't reprint: the file is no longer on {pretty} and Pygmy has no copy")
+            raise ToolError(why)
         return tool_prepare_print_start(app, {"printer": alias, "file_id": int(file_id)})
+
+    found = _reprint_download(app, alias, link, name)
+    if found is None:
+        return library_copy(f"Can't reprint: the file is no longer on {pretty} and Pygmy has no copy")
     path, data = found
-    upload = {**inspect_3mf(data), "name": name}
+    try:
+        upload = {**inspect_3mf(data), "name": name}
+    except ToolError:  # the copy on the printer is damaged (a P2S has served a file of zeros): the library copy prints the same job
+        return library_copy(f"Can't reprint: the copy of {name} on {pretty} is damaged, and Pygmy has no copy")
     filaments = filaments_of(data)
     color = next((m[0] for f in filaments if (m := re.match(r"#[0-9A-Fa-f]{6}", f["color"]))), None)
     plate = sliced_plate(data)

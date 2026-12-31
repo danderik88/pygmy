@@ -20,12 +20,13 @@ function askPairs(reqs) {
     "Allow", false, () => answer(true), "Deny", () => answer(false));
 }
 async function pairPoll() {
-  if (token && !document.hidden) { try { askPairs(await rpc("pair_requests", {})); } catch (e) {} }
+  // Not in Overview columns (embed): the parent page asks, once.
+  if (!EMBED && token && !document.hidden) { try { askPairs(await rpc("pair_requests", {})); } catch (e) {} }
   setTimeout(pairPoll, 2000);
 }
 pairPoll();
 async function poll() {
-  if (token && !document.hidden) {
+  if (token && !document.hidden && $("tab-ov").hidden) {  // on the Overview the columns do their own polling
     try { const st = await rpc("status", {}); render(st); } catch (e) { $("online").textContent = "Pygmy not responding"; }
   }
   setTimeout(poll, 2000);
@@ -99,10 +100,11 @@ function xyzFrame(url, own = false) {
   img.src = url;
 }
 async function camera() {
-  if (token && !document.hidden) {
+  // Nothing on the Overview: each column streams its own camera.
+  if (token && !document.hidden && $("tab-ov").hidden) {
     if (camKind === null) await camInfo();
-    if (camKind === "rtsp" && !pc && (await webrtcStart()) === "failed") camKind = "jpeg";
-    if (!pc) {
+    if (camKind === "rtsp" && !pc && $("tab-ov").hidden && (await webrtcStart()) === "failed") camKind = "jpeg";
+    if (!pc && $("tab-ov").hidden) {
       try {
         const r = await fetch("/camera/" + PRINTER, { headers: { "Authorization": "Bearer " + token } });
         if (r.ok) {

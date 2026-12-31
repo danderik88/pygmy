@@ -37,17 +37,17 @@ button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); ou
 .cam.full img, .cam.full video { object-fit: contain; }
 .cam.full { touch-action: none; }
 @media (orientation: landscape) and (max-height: 500px) {
-  body > *:not(main), main > *:not(.pager) { display: none !important; }
-  main[hidden] { display: block !important; }
-  .cam { position: fixed; inset: 0; z-index: 100; border-radius: 0; aspect-ratio: auto; }
-  .cam img, .cam video { object-fit: contain; }
+  html:not(.embed) body > *:not(main), html:not(.embed) main > *:not(.pager) { display: none !important; }
+  html:not(.embed) main[hidden] { display: block !important; }
+  html:not(.embed) .cam { position: fixed; inset: 0; z-index: 100; border-radius: 0; aspect-ratio: auto; }
+  html:not(.embed) .cam img, html:not(.embed) .cam video { object-fit: contain; }
 }
 .chip { position: absolute; font-size: 13px; padding: 6px 12px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; border: 1px solid rgba(255,255,255,.2); }
 .cam .live { top: 12px; left: 12px; } .cam .live::before { content: "● "; color: var(--bad); }
 .cam .age { bottom: 12px; right: 12px; font-family: var(--mono); }
 .cam .off { position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: rgba(0,0,0,.45); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); color: #fff; font-size: 16px; border: 0; width: 100%; cursor: pointer; }
 .cam .off[hidden] { display: none; }
-.cam .off .btn { pointer-events: none; }
+.cam .off .btn { pointer-events: none; background: #fff; color: #111; border-color: #fff; padding: 12px 28px; border-radius: 999px; font-weight: 600; box-shadow: 0 2px 10px rgba(0,0,0,.45); }
 .cam .msg { inset: 0; display: grid; place-items: center; color: #9aa; font-size: 14px; position: absolute; }
 /* Camera / print-preview pager: one page at a time, dots below. The second page hides when there is no preview. */
 .pages { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; }
@@ -138,16 +138,15 @@ body { padding-bottom: calc(100px + env(safe-area-inset-bottom)); min-height: 10
 .tabs button.on { color: var(--accent); } .tabs svg { width: 26px; height: 26px; }
 .tabs [data-t="tab-ov"] { display: none; }
 @media (min-width: 900px) { .tabs { grid-template-columns: repeat(4, 1fr); } .tabs [data-t="tab-ov"] { display: flex; } }
-#tab-ov { max-width: none; }
-.ovgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
-.ovcard { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px; }
-.ovcard h3 { margin: 0; display: flex; justify-content: space-between; align-items: baseline; } .ovcard .ovst { font-size: 13px; color: var(--muted); font-weight: 400; }
-.ovcard .ovrow { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; } .ovcard .ovrow b { color: var(--text, inherit); }
-.ovcard .ovcmds { display: flex; gap: 6px; flex-wrap: wrap; } .ovcard .ovcmds .btn { padding: 4px 10px; font-size: 12px; }
-.ovcard .ovchips { display: flex; flex-wrap: wrap; gap: 4px; } .ovcard .ovchip { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 1px 6px; border: 1px solid var(--line); border-radius: 8px; color: var(--muted); } .ovcard .ovchip.on { border-color: var(--accent); color: inherit; } .ovcard .ovchip i { width: 8px; height: 8px; border-radius: 50%; }
-.ovcard .ovnums { display: flex; gap: 14px; font-size: 14px; } .ovcard .ovbar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; } .ovcard .ovbar i { display: block; height: 100%; background: var(--accent); }
-.ovcam { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 8px; background: #000; }
-.ovpick { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+#tab-ov { max-width: none; position: relative; }
+.ovgrid { display: grid; align-items: start; grid-template-columns: repeat(auto-fill, minmax(max(360px, calc((100% - 4 * 14px) / 5)), 1fr)); gap: 14px; width: 100%; max-width: 2256px; margin: 0 auto; } /* 2 columns from 900px, at most 5; empty tracks keep a lone column narrow */
+.ovcol { height: calc(100vh - 180px); min-height: 420px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
+.ovcol iframe { display: block; width: 100%; height: 100%; border: 0; }
+.ovpick { position: absolute; top: 44px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; flex-direction: column; gap: 6px; font-size: 14px; padding: 12px 14px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 8px 24px rgba(0,0,0,.35); max-height: calc(100vh - 180px); overflow-y: auto; } /* floats: opening it must not push the columns under the tab bar */ .ovpick[hidden] { display: none; }
+.ovitem { display: flex; align-items: center; gap: 6px; } .ovitem label { min-width: 180px; } .ovitem .btn { flex: none; padding: 4px 10px; }
+.ovnone { text-align: center; color: var(--muted); }
+#tab-ov .head { gap: 16px; align-items: center; justify-content: center; flex-wrap: wrap; max-width: none; margin-bottom: 0; }
+#ovroom { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 14px; } #ovroom .row { gap: 8px; }
 .pane { max-width: 440px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; } .pane h2 { margin: 0; font-size: 26px; font-weight: 600; } .pane h3 { margin: 6px 0 0; font-size: 18px; }
 .card { background: var(--panel); border-radius: 16px; padding: 14px; display: flex; flex-direction: column; gap: 10px; }
 .card .t { color: var(--muted); font-size: 15px; } .card .val { font-size: 18px; }
@@ -235,3 +234,62 @@ select { font: 16px var(--sans); color: var(--fg); background: var(--panel2); bo
 .colsq { width: 14px; height: 14px; border-radius: 3px; border: 1px solid var(--line); display: inline-block; flex: none; }
 .colrow select { flex: 1; min-width: 0; }
 #pnresult:not([hidden]) { display: flex; flex-direction: column; gap: 10px; }
+/* app?embed=<alias>: an Overview column (iframe). Only the printer itself, as wide as the frame. */
+html.embed #hdr, html.embed .tabs, html.embed #pick, html.embed #pnpick, html.embed #login { display: none !important; }
+html.embed main, html.embed .pane { max-width: none; }
+html.embed body { padding: 12px 12px 16px; min-height: 0; } /* the column follows this height */
+/* The frame is as tall as its content: overlays open in the slice the Overview says is visible. */
+html.embed .sheet, html.embed #bigthumb, html.embed .cam.full { top: var(--vtop, 0px); bottom: auto; height: var(--vh, 100vh); }
+html.embed .sheet > div { max-height: var(--vh, 100vh) !important; } /* over the inline 92vh */
+html.embed .toast { top: calc(var(--vtop, 0px) + 10px); }
+html.embed #skipmap { max-height: calc(var(--vh, 100vh) * .62) !important; }
+#embedback { align-self: flex-start; }
+/* A column shows camera, job and every control in about one screen: three small tiles per row. */
+html.embed main { gap: 10px; }
+html.embed .sect h2 { margin: 0; font-size: 16px; }
+/* The job card is one height in every state (printing, paused, ready, clear), so the controls of all columns line up. */
+html.embed .job { height: 128px; box-sizing: border-box; overflow: hidden; padding: 8px 12px; gap: 4px; }
+html.embed .job > * { flex: none; }
+html.embed .job .fname { font-size: 14px; }
+html.embed .job .pct b { font-size: 18px; } html.embed .job .pct span { font-size: 13px; }
+html.embed .job .bar { height: 5px; }
+html.embed .job .sub { font-size: 12px; }
+html.embed .job:not(.idle) .acts { display: flex; gap: 6px; margin-top: auto; order: 1; }
+html.embed .job .btn { flex: 1; height: 32px; padding: 0 8px; font-size: 13px; border-radius: 10px; }
+html.embed .job.idle .jobnote { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+html.embed #platefree { flex: none; margin-top: auto !important; }
+/* A paused print's time-out note takes the place of the bar and the layer line: the card does not grow. */
+html.embed .job:has(#pausenote:not([hidden])) :is(.bar, .sub) { display: none; }
+html.embed #pausenote { margin: 0; font-size: 11px; line-height: 1.15; }
+/* The print preview dots sit on the picture instead of taking a line of their own. */
+html.embed .pager { position: relative; }
+html.embed #fprogp { position: absolute; left: 8px; right: 8px; bottom: 22px; margin: 0; z-index: 2; text-align: center; color: #fff; text-shadow: 0 1px 3px #000; } /* on the picture: no extra line */
+html.embed .dots { position: absolute; left: 0; right: 0; bottom: 8px; margin: 0; z-index: 2; pointer-events: none; }
+html.embed #roomrow { display: none !important; } /* shared by every printer: shown once, in the Overview header */
+/* Every tile has the same height, whatever it says: a column must not get longer than its neighbours. */
+html.embed .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 76px; gap: 8px; }
+html.embed .tile { padding: 8px; gap: 2px; border-radius: 12px; overflow: hidden; line-height: 1.2; }
+html.embed .tile > * { flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+html.embed .tile .t { font-size: 12px; }
+html.embed .tile .val { font-size: 15px; }
+html.embed #xyzbtn .val small { font-size: 12px !important; } /* "Not measured", over the inline size */
+html.embed .tile .val small { font-size: 11px; }
+html.embed .tile[data-accid] .val { font-size: 13px; line-height: 18px; } /* "Heating 55 °C" on one line */
+html.embed .big { font-size: 22px; line-height: 1; } html.embed .tgt { font-size: 11px; }
+html.embed #bedtile { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto 24px auto; column-gap: 3px; align-content: start; align-items: baseline; }
+html.embed #bedtile .t, html.embed #chamb { grid-column: 1 / -1; }
+html.embed .tile.tall { grid-row: auto; display: flex; }
+html.embed .tile.tall .num { align-self: stretch; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px 3px; }
+html.embed #head { display: none; }
+html.embed .tile > .ico { top: 6px; right: 6px; transform: none; width: 18px; height: 18px; }
+html.embed .tile .note { font-size: 11px; margin: 0; }
+html.embed .tile[data-accid]:has(.note) .tgt { display: none; } /* an error takes the reading's line; the sheet has both */
+html.embed .optdots { gap: 3px; flex-wrap: wrap; } html.embed .optdots i { width: 6px; height: 6px; }
+html.embed .toggle { right: 8px; bottom: 9px; width: 36px; height: 22px; }
+html.embed .toggle::after { width: 14px; height: 14px; }
+html.embed .toggle.on::after { transform: translateX(14px); }
+/* AMS swatches under material and slot, inside the fixed tile; narrower from three units on. */
+html.embed .amsmini { margin-top: 1px; gap: 3px; flex-wrap: nowrap; }
+html.embed .amsmini .amu { gap: 1px; padding: 2px; border-radius: 4px; }
+html.embed .amsmini .amu b, html.embed .amsmini .amx { width: 5px; height: 12px; }
+html.embed .amsmini:has(.amu:nth-child(3)) .amu b { width: 3px; }
