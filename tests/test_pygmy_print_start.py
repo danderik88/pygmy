@@ -13,8 +13,8 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
 
 JPEG = b"\xff\xd8fake-jpeg"
 AUTH = "tok-" + "x" * 40
@@ -53,19 +53,15 @@ def payload(content):
 
 
 class PrintStartTest(unittest.TestCase):
-    @classmethod
-    def tearDownClass(cls):
-        server.CFG.pop("control", None)
-
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={"imac": AUTH}, control=True,
-                          profiles=str(tmp), public_url="http://pygmy.test:8765")
+        self.app = self.enterContext(installed(make_app(db=None, cfg={
+            "printers": {"a1": 1}, "tokens": {"imac": AUTH}, "control": True, "profiles": str(tmp),
+            "public_url": "http://pygmy.test:8765"})))
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
-        server.PHOTOS.clear()
         self.state = {
             "connected": True, "state": "FAILED", "hms_errors": [], "ams": [],
             "vt_tray": [{"id": 254, "tray_type": "PLA"}], "nozzles": [{"nozzle_diameter": "0.4"}],
@@ -73,14 +69,11 @@ class PrintStartTest(unittest.TestCase):
         self.link = mock.Mock(host="h", access_code="c", fingerprint_dir=self.tmp.name)
         self.link.snapshot.side_effect = lambda: json.loads(json.dumps(self.state))
         self.link.start_print.side_effect = self.started
-        link_patch = mock.patch.object(server, "link_of", return_value=self.link)
-        link_patch.start()
-        self.addCleanup(link_patch.stop)
+        self.app.links["a1"] = self.link
         upload_patch = mock.patch.object(server.ftps, "upload")
         self.upload_ftp = upload_patch.start()
         self.addCleanup(upload_patch.stop)
-        server.FEEDS["a1"] = FakeFeed()
-        self.addCleanup(server.FEEDS.clear)
+        self.app.feeds["a1"] = FakeFeed()
 
     def started(self, *_):
         self.state["state"] = "PREPARE"

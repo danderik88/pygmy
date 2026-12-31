@@ -1,4 +1,5 @@
 """Filament and New print tabs: nozzle, spool, plate, ready files."""
+import urllib.request
 import io
 import json
 import secrets
@@ -12,8 +13,10 @@ from unittest import mock
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
-from pygmy import server  # noqa: E402
+from testkit import installed, make_app, server  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
+from core import commands  # noqa: E402
+from tools import filament  # noqa: E402
 from test_pygmy_tools_more import PROFILE  # noqa: E402
 
 
@@ -39,8 +42,10 @@ class FilamentNewPrint(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp), public_url="http://pygmy")
+        self.enterContext(installed(make_app(db=None, cfg={"printers": {"a1": 1}, "tokens": {}, "control": True,
+                                                           "profiles": str(tmp), "public_url": "http://pygmy"})))
         server.open_db(str(tmp / "state.db"))
+        self.addCleanup(server.DB.close)
         server.library.setup(str(tmp / "files"))
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")
 
@@ -282,11 +287,10 @@ class FilamentNewPrint(unittest.TestCase):
             def close(self):
                 pass
 
-        real = server.urllib.request.urlopen
-        server.urllib.request.urlopen = lambda req, timeout: sent.append(req) or Reply()
-        self.addCleanup(setattr, server.urllib.request, "urlopen", real)
+        real = urllib.request.urlopen
+        urllib.request.urlopen = lambda req, timeout: sent.append(req) or Reply()
+        self.addCleanup(setattr, urllib.request, "urlopen", real)
         server.CFG.update(orca_wake_url="http://mini:9/wake", orca_wake_token="t" * 32)
-        self.addCleanup(server.CFG.update, orca_wake_url=None)
         server.wake_orca(5).join()
         self.assertEqual((sent[0].full_url, json.loads(sent[0].data), sent[0].get_header("Authorization")),
                          ("http://mini:9/wake", {"request_id": 5}, "Bearer " + "t" * 32))
@@ -309,15 +313,15 @@ if __name__ == "__main__":
 
 class ReadFilamentTest(unittest.TestCase):
     def test_never_while_that_ams_feeds_the_print(self):
-        from unittest import mock
-        with mock.patch.object(server, "read_status", return_value={"state": "RUNNING", "tray_now": "1"}), \
-             mock.patch.object(server, "run_direct", return_value="sent") as run:
+        self.enterContext(installed(make_app(cfg={"printers": {"a1": 1}, "tokens": {}, "control": True})))
+        with mock.patch.object(filament, "read_status", return_value={"state": "RUNNING", "tray_now": "1"}), \
+             mock.patch.object(commands, "run_direct", return_value="sent") as run:
             with self.assertRaises(server.ToolError):
                 server.tool_read_filament({"printer": "a1", "slot": "A3"})
             self.assertEqual(server.tool_read_filament({"printer": "a1", "slot": "B1"}), "sent")
-            self.assertEqual(run.call_args[0][3], {"slot": "B1"})
-        with mock.patch.object(server, "read_status", return_value={"state": "FINISH", "tray_now": "1"}), \
-             mock.patch.object(server, "run_direct", return_value="sent"):
+            self.assertEqual(run.call_args[0][4], {"slot": "B1"})
+        with mock.patch.object(filament, "read_status", return_value={"state": "FINISH", "tray_now": "1"}), \
+             mock.patch.object(commands, "run_direct", return_value="sent"):
             self.assertEqual(server.tool_read_filament({"printer": "a1", "slot": "A2"}), "sent")
         with self.assertRaises(server.ToolError):
             server.tool_read_filament({"printer": "a1", "slot": "E1"})

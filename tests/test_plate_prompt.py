@@ -5,6 +5,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from pygmy import server  # noqa: E402
+from tools import filament  # noqa: E402
 
 APP = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read_text()
 
@@ -13,8 +14,8 @@ class PlatePrompt(unittest.TestCase):
     """A print refused for the plate must say so and ask which plate is on the printer (the user, 2026-11-25)."""
 
     def test_unknown_plate_is_said_in_english(self):
-        with mock.patch.object(server, "plate_type", lambda a: None), \
-                mock.patch.object(server, "link_of", lambda a: object()):
+        with mock.patch.object(filament, "plate_type", lambda app, a: None), \
+                mock.patch.object(filament, "link_of", lambda links, a: object()):
             msg = server.plate_mismatch("alpha", {"plate": "Cool Plate"})
         self.assertEqual(msg, "This file needs the Cool Plate plate: say which plate is on the printer")
 

@@ -1,0 +1,2310 @@
+[
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Avvio di 'cubo.gcode.3mf' su a1: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. Guarda la foto: il piatto deve essere libero.\", \"confirm_token\": \"token-0002\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0001\", \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [{\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": true, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "a1",
+   {
+    "token": "token-0002",
+    "idempotency_key": "key-start-1"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato PREPARE\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "a1",
+   {
+    "token": "token-0001",
+    "idempotency_key": "key-start-2"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Token di conferma non valido, scaduto o per un altro comando\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "ams",
+   {
+    "file_id": 3,
+    "slot": "A4"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"summary\": \"Avvio di 'scelto.gcode.3mf' su ams: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. Guarda la foto: il piatto deve essere libero. Slot: A4 (chosen).\", \"confirm_token\": \"token-0004\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0003\", \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": null, \"slot\": \"A4\", \"auto\": \"A1\"}], \"trays\": [{\"slot\": \"A1\", \"label\": \"AMS 1 slot 1\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}, {\"slot\": \"A2\", \"label\": \"AMS 1 slot 2\", \"type\": \"PETG\", \"color\": \"#FF0000\", \"empty\": false}, {\"slot\": \"A4\", \"label\": \"AMS 1 slot 4\", \"type\": \"PLA\", \"color\": \"#FF0000\", \"empty\": false}, {\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": false, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "ams",
+   {
+    "token": "token-0004",
+    "idempotency_key": "key-start-3"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato PREPARE\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "ams",
+   {
+    "file_id": 2
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"summary\": \"Avvio di 'due.gcode.3mf' su ams: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. Guarda la foto: il piatto deve essere libero.\", \"confirm_token\": \"token-0006\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0005\", \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"A1\", \"auto\": \"A1\"}, {\"index\": 1, \"type\": \"PLA\", \"color\": \"#FF0000\", \"slot\": \"A4\", \"auto\": \"A4\"}], \"trays\": [{\"slot\": \"A1\", \"label\": \"AMS 1 slot 1\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}, {\"slot\": \"A2\", \"label\": \"AMS 1 slot 2\", \"type\": \"PETG\", \"color\": \"#FF0000\", \"empty\": false}, {\"slot\": \"A4\", \"label\": \"AMS 1 slot 4\", \"type\": \"PLA\", \"color\": \"#FF0000\", \"empty\": false}], \"fixed\": false, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "ams",
+   {
+    "token": "token-0006",
+    "idempotency_key": "key-start-4",
+    "slots": [
+     "A1",
+     "A2"
+    ]
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't start on ams: AMS 1 slot 2 holds PETG, colour 2 needs PLA\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "ams",
+   {
+    "token": "token-0006",
+    "idempotency_key": "key-start-5",
+    "slots": [
+     "A4",
+     "A1"
+    ]
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato PREPARE\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "ams",
+   {
+    "file_id": 1,
+    "slot": "A2"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Slot A2 holds PETG, the file needs PLA\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 999
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"This file is not on Pygmy: upload or slice it first\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 4
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't start on a1: this file was sliced for the Bambu Lab P1S, but a1 is a A1. Slice it again for the A1 or pick a printer that is a P1S.\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 5
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't start on a1: a 0.4 nozzle is mounted, but the file needs a 0.6 nozzle\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "nobody",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Unknown printer. Valid names: a1, ams, kl\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Avvio di 'cubo.gcode.3mf' su a1: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. Guarda la foto: il piatto deve essere libero. AMS A is drying: some printers refuse to start a print while an AMS is drying; stop the drying first if the start fails.\", \"confirm_token\": \"token-0008\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0007\", \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [{\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": true, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "set_print_option",
+   "a1",
+   {
+    "option": "pygmy_start_photo",
+    "enabled": false
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"option\": \"pygmy_start_photo\", \"enabled\": false, \"outcome\": \"saved\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Avvio di 'cubo.gcode.3mf' su a1: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. AMS A is drying: some printers refuse to start a print while an AMS is drying; stop the drying first if the start fails.\", \"confirm_token\": \"token-0009\", \"expires_in_s\": 120, \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [{\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": true, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't start on a1: Not possible while the printer is RUNNING\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "a1",
+   {
+    "name": "cubo.gcode.3mf"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't reprint: a1 is printing\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "a1",
+   {
+    "name": "cubo.gcode.3mf"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Avvio di 'cubo.gcode.3mf' su a1: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. AMS A is drying: some printers refuse to start a print while an AMS is drying; stop the drying first if the start fails.\", \"confirm_token\": \"token-0010\", \"expires_in_s\": 120, \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [{\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": true, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "a1",
+   {
+    "token": "token-0010",
+    "idempotency_key": "key-start-6"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato PREPARE\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "a1",
+   {
+    "name": "mai.gcode.3mf"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't reprint: the file is no longer on a1 and Pygmy has no copy\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "a1",
+   {
+    "name": "../x"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Invalid file name\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "ams",
+   {
+    "name": "sopra.gcode.3mf"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"summary\": \"Avvio di 'sopra.gcode.3mf' su ams: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. Guarda la foto: il piatto deve essere libero.\", \"confirm_token\": \"token-0012\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0011\", \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FF0000\", \"slot\": \"A4\", \"auto\": \"A4\"}], \"trays\": [{\"slot\": \"A1\", \"label\": \"AMS 1 slot 1\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}, {\"slot\": \"A2\", \"label\": \"AMS 1 slot 2\", \"type\": \"PETG\", \"color\": \"#FF0000\", \"empty\": false}, {\"slot\": \"A4\", \"label\": \"AMS 1 slot 4\", \"type\": \"PLA\", \"color\": \"#FF0000\", \"empty\": false}, {\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": false, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "ams",
+   {
+    "token": "token-0012",
+    "idempotency_key": "key-start-7"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"ams\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato PREPARE\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "kl",
+   {
+    "name": "dir/x.gcode"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"kl\", \"summary\": \"Reprint of 'dir/x.gcode' on kl. Guarda la foto: il piatto deve essere libero.\", \"confirm_token\": \"token-0014\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0013\", \"feed\": [{\"index\": 0, \"type\": \"\", \"color\": null, \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [], \"fixed\": true, \"thumb\": \"cG5n\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "kl",
+   {
+    "token": "token-0014",
+    "idempotency_key": "key-start-8",
+    "slots": [
+     "external"
+    ]
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"kl\", \"action\": \"start\", \"outcome\": \"confirmed\", \"detail\": \"osservato stato RUNNING\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_reprint",
+   "kl",
+   {
+    "name": "gone.gcode"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Can't reprint: the file is no longer on kl\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_print_start",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Avvio di 'cubo.gcode.3mf' su a1: PLA, ugello 0.4, circa 23 minuti, 9.15 g. Residuo bobina non noto: controlla la bobina. AMS A is drying: some printers refuse to start a print while an AMS is drying; stop the drying first if the start fails.\", \"confirm_token\": \"token-0015\", \"expires_in_s\": 120, \"feed\": [{\"index\": 0, \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"slot\": \"external\", \"auto\": \"external\"}], \"trays\": [{\"slot\": \"external\", \"label\": \"External spool\", \"type\": \"PLA\", \"color\": \"#FFFFFF\", \"empty\": false}], \"fixed\": true, \"thumb\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_print_start",
+   "a1",
+   {
+    "token": "token-0015",
+    "idempotency_key": "key-start-9"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"start su a1: unknown, the printer is still IDLE: it did not start the job; esito non osservato: usa recheck, nessun reinvio automatico\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "locks",
+  [
+   [
+    "a1",
+    "key-start-9"
+   ]
+  ]
+ ],
+ [
+  [
+   "recheck",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"action\": \"start\", \"outcome\": \"not_applied\", \"detail\": \"stato riletto: IDLE\", \"locked\": false}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "recheck",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"locked\": false}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "plate pending after",
+   "RUNNING"
+  ],
+  false
+ ],
+ [
+  [
+   "plate pending after",
+   "FINISH"
+  ],
+  true
+ ],
+ [
+  [
+   "plate_cleared",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"awaiting_plate_clear\": false}"
+    }
+   ]
+  }
+ ],
+ [
+  "plate pending",
+  false
+ ],
+ [
+  "plate_state",
+  [
+   {
+    "state": "occupied",
+    "reason": "stampante nello stato RUNNING"
+   },
+   {
+    "state": "unknown",
+    "reason": "decidi dalla foto con plate_photo"
+   }
+  ]
+ ],
+ [
+  [
+   "ready_files",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"files\": [{\"file_id\": 5, \"name\": \"ugello.gcode.3mf\", \"model\": \"A1\", \"nozzle\": \"0.6\", \"filament\": \"PLA\", \"time_s\": 1405, \"weight_g\": 9.15, \"plate\": null}, {\"file_id\": 4, \"name\": \"altro.gcode.3mf\", \"model\": \"Bambu Lab P1S\", \"nozzle\": \"0.4\", \"filament\": \"PLA\", \"time_s\": 1405, \"weight_g\": 9.15, \"plate\": null}, {\"file_id\": 3, \"name\": \"scelto.gcode.3mf\", \"model\": \"A1\", \"nozzle\": \"0.4\", \"filament\": \"PLA\", \"time_s\": 1405, \"weight_g\": 9.15, \"plate\": null}, {\"file_id\": 2, \"name\": \"due.gcode.3mf\", \"model\": \"A1\", \"nozzle\": \"0.4\", \"filament\": \"PLA\", \"time_s\": 1405, \"weight_g\": 9.15, \"plate\": null}, {\"file_id\": 1, \"name\": \"cubo.gcode.3mf\", \"model\": \"A1\", \"nozzle\": \"0.4\", \"filament\": \"PLA\", \"time_s\": 1405, \"weight_g\": 9.15, \"plate\": null}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "rename_file",
+   "a1",
+   {
+    "file_id": 2,
+    "name": " due colori.gcode.3mf"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"file_id\": 2, \"name\": \"due_colori.gcode.3mf\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "rename_file",
+   "a1",
+   {
+    "file_id": 2,
+    "name": "a/b"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Use letters, numbers, . _ -\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_add",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"id\": 1}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_add",
+   "a1",
+   {
+    "file_id": 2,
+    "own": true
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"id\": 2}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_add",
+   "a1",
+   {
+    "file_id": 999
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"File not found\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_list",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"jobs\": [{\"id\": 1, \"file_id\": 1, \"name\": \"cubo.gcode.3mf\", \"time_s\": 1405, \"weight_g\": 9.15, \"filament\": \"PLA\", \"plate\": null, \"created\": 1800000000.0}, {\"id\": 2, \"file_id\": 2, \"name\": \"due_colori.gcode.3mf\", \"time_s\": 1405, \"weight_g\": 9.15, \"filament\": \"PLA\", \"plate\": null, \"created\": 1800000000.0}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_remove",
+   "a1",
+   {
+    "id": 2
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"removed\": 2}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_remove",
+   "a1",
+   {
+    "id": 2
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Already removed\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "delete_file",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"deleted\": 1}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "delete_file",
+   "a1",
+   {
+    "file_id": 1
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"File not found\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "queue_list",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"jobs\": []}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_gcode",
+   "a1",
+   {
+    "gcode": ""
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"gcode deve essere una stringa non vuota\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "prepare_gcode",
+   "a1",
+   {
+    "gcode": "G28 X"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "image",
+     "bytes": 16
+    },
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"summary\": \"Invio del G-code grezzo a a1: 'G28 X'. Pygmy non controlla i limiti del G-code grezzo.\", \"confirm_token\": \"token-0017\", \"expires_in_s\": 120, \"photo_url\": \"http://pygmy.test/photo/token-0016\", \"regole\": \"Decidi dalla foto: clear, occupied o unknown. La A1 e' una bed slinger: il piatto puo' stare in qualsiasi posizione Y e la scocca scoperta sotto non e' un oggetto. I piatti hanno colori diversi e la superficie puo' avere segni lasciati dalle stampe precedenti: non sono oggetti, non giudicare dal colore. Se una parte del piatto non si vede o hai un dubbio, la risposta e' unknown: mostra foto e photo_url all'utente e chiedi a lui.\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "confirm_gcode",
+   "a1",
+   {
+    "token": "token-0017",
+    "idempotency_key": "key-gcode-1"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"printer\": \"a1\", \"action\": \"gcode\", \"outcome\": \"sent\", \"detail\": \"G28 X\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://example.com/x"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Serve un link https://printables.com o thingiverse.com\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://www.printables.com/model/1-cube",
+    "copies": 21
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"copies: da 1 a 20\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://www.printables.com/model/1-cube",
+    "engine": "server"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Set this spool in Filament first\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://www.printables.com/model/1-cube"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 1, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"copies\": 1, \"engine\": \"orca\", \"outcome\": \"queued for Orca-Cad\", \"orca_cad_woken\": false}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {
+    "id": 1,
+    "status": "blocked",
+    "note": "Which one?"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 1, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"blocked\", \"file_id\": null, \"note\": \"Which one?\", \"plates\": [], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 1}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "reply_request",
+   "a1",
+   {
+    "request_id": 1,
+    "reply": "The first"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 1, \"outcome\": \"reply sent to Orca-Cad\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "reply_request",
+   "a1",
+   {
+    "request_id": 1,
+    "reply": "Again"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Richiesta non trovata o non in attesa di risposta\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "cancel_request",
+   "a1",
+   {
+    "request_id": 1
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 1, \"outcome\": \"cancelled\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "cancel_request",
+   "a1",
+   {
+    "request_id": 1
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Richiesta non trovata o gia' chiusa\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {
+    "id": 1,
+    "status": "working"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Richiesta annullata dall'utente: fermati e non caricare nulla\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://www.printables.com/model/1-cube",
+    "engine": "server",
+    "slot": "external",
+    "copies": 2,
+    "choices": {
+     "infill": 20
+    }
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"copies\": 2, \"engine\": \"server\", \"outcome\": \"queued for slicing\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  [
+   "request_print",
+   "a1",
+   {
+    "url": "https://www.printables.com/model/1-cube",
+    "draft": true
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 3, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"outcome\": \"fetching\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 6, \"note\": \"Also on this page: other.3mf\", \"plates\": [6], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 2}, {\"id\": 3, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"draft\", \"file_id\": null, \"note\": \"Also on this page: other.3mf\", \"plates\": [], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": \"cube.stl\", \"file_size\": 7, \"reply\": null, \"copies\": 1, \"facts\": {\"plates\": 1, \"colors\": []}}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "slice_request",
+   "a1",
+   {
+    "id": 3,
+    "slots": []
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Pick one spool per colour\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "slice_request",
+   "a1",
+   {
+    "id": 3,
+    "slots": [
+     "external"
+    ],
+    "choices": {
+     "infill": 15,
+     "reorient": true
+    },
+    "copies": 3
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 3, \"printer\": \"a1\", \"outcome\": \"queued for slicing\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 6, \"note\": \"Also on this page: other.3mf\", \"plates\": [6], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 2}, {\"id\": 3, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 7, \"note\": null, \"plates\": [7, 8], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": \"cube.stl\", \"file_size\": 7, \"reply\": null, \"copies\": 3}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {
+    "id": 3,
+    "status": "started"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 6, \"note\": \"Also on this page: other.3mf\", \"plates\": [6], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 2}, {\"id\": 3, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 8, \"note\": null, \"plates\": [7, 8], \"plate_index\": 1, \"source\": \"printables\", \"file_name\": \"cube.stl\", \"file_size\": 7, \"reply\": null, \"copies\": 3}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 6, \"note\": \"Also on this page: other.3mf\", \"plates\": [6], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 2}, {\"id\": 3, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 8, \"note\": null, \"plates\": [7, 8], \"plate_index\": 1, \"source\": \"printables\", \"file_name\": \"cube.stl\", \"file_size\": 7, \"reply\": null, \"copies\": 3}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {
+    "id": 3,
+    "status": "started"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 2, \"printer\": \"a1\", \"url\": \"https://www.printables.com/model/1-cube\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 6, \"note\": \"Also on this page: other.3mf\", \"plates\": [6], \"plate_index\": 0, \"source\": \"printables\", \"file_name\": null, \"file_size\": null, \"reply\": null, \"copies\": 2}]}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "print_requests",
+   "a1",
+   {
+    "id": 2,
+    "status": "nonsense"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Serve id intero e status tra working, blocked, ready, failed, done, started, draft\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "upload_model draft",
+  {
+   "id": 4,
+   "facts": {
+    "plates": 1,
+    "colors": [
+     "#FFFFFF",
+     "#FF0000"
+    ]
+   }
+  }
+ ],
+ [
+  [
+   "slice_request",
+   "ams",
+   {
+    "id": 4,
+    "slots": [
+     "A1",
+     "A4"
+    ],
+    "standard": true,
+    "choices": {
+     "infill": 99,
+     "fresh": true
+    }
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 4, \"printer\": \"ams\", \"outcome\": \"queued for slicing\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  [
+   "print_requests",
+   "ams",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"requests\": [{\"id\": 4, \"printer\": \"ams\", \"url\": \"\", \"created\": 1800000000.0, \"status\": \"ready\", \"file_id\": 9, \"note\": null, \"plates\": [9], \"plate_index\": 0, \"source\": \"upload\", \"file_name\": \"due.3mf\", \"file_size\": 410, \"reply\": null, \"copies\": 1}]}"
+    }
+   ]
+  }
+ ],
+ [
+  "upload_model kl",
+  {
+   "id": 5,
+   "facts": {
+    "plates": 1,
+    "colors": []
+   }
+  }
+ ],
+ [
+  [
+   "slice_request",
+   "kl",
+   {
+    "id": 5,
+    "slots": [
+     "external"
+    ]
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"request_id\": 5, \"printer\": \"kl\", \"outcome\": \"queued for slicing\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  "upload_model fails",
+  {
+   "request_id": 6,
+   "file_name": "bad.stl",
+   "file_size": 1,
+   "engine": "server",
+   "outcome": "queued for slicing"
+  }
+ ],
+ [
+  "slice_once",
+  true
+ ],
+ [
+  "slice_once",
+  false
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"machine\": null, \"filaments\": [], \"loaded\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "bundle_b64": "?"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Not an Orca preset bundle\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "bundle_b64": "emlw",
+    "machine": "Other"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Unknown printer profile\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "bundle_b64": "emlw"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"machine\": \"Mine 0.4\", \"filaments\": [\"My PLA\"], \"loaded\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "loaded": "My PLA"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"machine\": \"Mine 0.4\", \"filaments\": [\"My PLA\"], \"loaded\": \"My PLA\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "loaded": "Not mine"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Unknown filament profile\"}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "a1",
+   {
+    "loaded": "My PLA"
+   }
+  ],
+  {
+   "isError": true,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"errore\": \"Your own Orca profiles are for Klipper printers\"}"
+    }
+   ]
+  }
+ ],
+ [
+  "user presets",
+  {
+   "parent": "Base",
+   "machine": {
+    "name": "Mine 0.4",
+    "inherits": "Base",
+    "nozzle_diameter": [
+     "0.4"
+    ]
+   },
+   "processes": {
+    "Fine": {
+     "name": "Fine",
+     "compatible_printers": [
+      "Mine 0.4"
+     ]
+    }
+   },
+   "filaments": [
+    {
+     "name": "My PLA",
+     "inherits": "Generic PLA",
+     "_type": "PLA"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_profiles",
+   "kl",
+   {
+    "remove": true
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"machine\": null, \"filaments\": [], \"loaded\": null}"
+    }
+   ]
+  }
+ ],
+ [
+  [
+   "orca_cloud",
+   "a1",
+   {}
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"logged_in\": true, \"login_open\": false, \"login_state\": null, \"login_link\": null, \"login_error\": null, \"filaments\": 1, \"processes\": 1}"
+    }
+   ]
+  }
+ ],
+ [
+  "cloud bundle",
+  {
+   "filaments": {
+    "My PLA": {
+     "name": "My PLA",
+     "inherits": "Generic PLA"
+    }
+   },
+   "processes": {
+    "Fine": {
+     "name": "Fine",
+     "compatible_printers": [
+      "Mine 0.4"
+     ]
+    }
+   }
+  }
+ ],
+ [
+  [
+   "orca_cloud",
+   "a1",
+   {
+    "action": "logout"
+   }
+  ],
+  {
+   "isError": false,
+   "content": [
+    {
+     "type": "text",
+     "text": "{\"logged_in\": true, \"login_open\": false, \"login_state\": null, \"login_link\": null, \"login_error\": null, \"filaments\": 0, \"processes\": 0}"
+    }
+   ]
+  }
+ ],
+ [
+  "cloud bundle",
+  {
+   "filaments": {},
+   "processes": {}
+  }
+ ],
+ [
+  "sent to the printers",
+  [
+   [
+    "ftps upload",
+    "cubo.gcode.3mf",
+    true
+   ],
+   [
+    "start_print",
+    "cubo.gcode.3mf",
+    {}
+   ],
+   [
+    "ftps upload",
+    "scelto.gcode.3mf",
+    true
+   ],
+   [
+    "start_print",
+    "scelto.gcode.3mf",
+    [
+     3
+    ],
+    {}
+   ],
+   [
+    "ftps upload",
+    "due.gcode.3mf",
+    true
+   ],
+   [
+    "start_print",
+    "due.gcode.3mf",
+    [
+     3,
+     0
+    ],
+    {}
+   ],
+   [
+    "ftps upload",
+    "cubo.gcode.3mf",
+    true
+   ],
+   [
+    "start_print",
+    "cubo.gcode.3mf",
+    {}
+   ],
+   [
+    "start_print",
+    "sopra.gcode.3mf",
+    [
+     3
+    ],
+    1,
+    {}
+   ],
+   [
+    "klipper start_print",
+    "dir/x.gcode"
+   ],
+   [
+    "ftps upload",
+    "cubo.gcode.3mf",
+    true
+   ],
+   [
+    "start_print",
+    "cubo.gcode.3mf",
+    {}
+   ],
+   [
+    "gcode",
+    "G28 X"
+   ]
+  ]
+ ],
+ [
+  "sent to the slicer",
+  [
+   {
+    "model_b64": 12,
+    "filename": "cube.stl",
+    "machine": "Bambu Lab A1 0.4 nozzle",
+    "machine_overrides": {},
+    "user_presets": null,
+    "quality": "normal",
+    "filaments": [
+     {
+      "filament_id": "GFA00",
+      "filament_type": "PLA",
+      "filament_name": "Bambu PLA Basic"
+     }
+    ],
+    "choices": {
+     "infill": 20
+    },
+    "plate_no": 0,
+    "reorient": false,
+    "copies": 2,
+    "other_machines": [
+     "Bambu Lab A1 0.4 nozzle"
+    ],
+    "filament_id": "GFA00",
+    "filament_type": "PLA"
+   },
+   {
+    "model_b64": 12,
+    "filename": "cube.stl",
+    "machine": "Bambu Lab A1 0.4 nozzle",
+    "machine_overrides": {},
+    "user_presets": null,
+    "quality": "normal",
+    "filaments": [
+     {
+      "filament_id": "GFA00",
+      "filament_type": "PLA",
+      "filament_name": "Bambu PLA Basic"
+     }
+    ],
+    "choices": {
+     "infill": 15,
+     "reorient": true
+    },
+    "plate_no": 0,
+    "reorient": true,
+    "copies": 3,
+    "other_machines": [
+     "Bambu Lab A1 0.4 nozzle"
+    ],
+    "filament_id": "GFA00",
+    "filament_type": "PLA"
+   },
+   {
+    "model_b64": 548,
+    "filename": "due.3mf",
+    "machine": "Bambu Lab A1 0.4 nozzle",
+    "machine_overrides": {},
+    "user_presets": null,
+    "quality": "normal",
+    "filaments": [
+     {
+      "filament_id": "GFA00",
+      "filament_type": "PLA",
+      "filament_name": "Bambu PLA Basic"
+     },
+     {
+      "filament_id": "GFA00",
+      "filament_type": "PLA",
+      "filament_name": "Bambu PLA Basic"
+     }
+    ],
+    "choices": {
+     "fresh": true
+    },
+    "plate_no": 0,
+    "reorient": false,
+    "copies": 1,
+    "other_machines": [
+     "Bambu Lab A1 0.4 nozzle"
+    ]
+   },
+   {
+    "model_b64": 12,
+    "filename": "kl.stl",
+    "machine": "Bambu Lab A1 0.4 nozzle",
+    "machine_overrides": {},
+    "user_presets": null,
+    "quality": "normal",
+    "filaments": [
+     {
+      "filament_id": null,
+      "filament_type": "PLA",
+      "filament_name": null
+     }
+    ],
+    "choices": {},
+    "plate_no": 0,
+    "reorient": false,
+    "copies": 1,
+    "other_machines": [
+     "Bambu Lab A1 0.4 nozzle"
+    ],
+    "filament_id": null,
+    "filament_type": "PLA"
+   },
+   {
+    "model_b64": 4,
+    "filename": "bad.stl",
+    "machine": "Bambu Lab A1 0.4 nozzle",
+    "machine_overrides": {},
+    "user_presets": null,
+    "quality": "normal",
+    "filaments": [
+     {
+      "filament_id": "GFA00",
+      "filament_type": "PLA",
+      "filament_name": "Bambu PLA Basic"
+     }
+    ],
+    "choices": {},
+    "plate_no": 0,
+    "reorient": false,
+    "copies": 1,
+    "other_machines": [
+     "Bambu Lab A1 0.4 nozzle"
+    ],
+    "filament_id": "GFA00",
+    "filament_type": "PLA"
+   }
+  ]
+ ],
+ [
+  [
+   "table",
+   "commands"
+  ],
+  [
+   [
+    "key-start-1",
+    "a1",
+    "start",
+    "{\"file_id\": 1}",
+    "confirmed",
+    "osservato stato PREPARE"
+   ],
+   [
+    "key-start-3",
+    "ams",
+    "start",
+    "{\"file_id\": 3}",
+    "confirmed",
+    "osservato stato PREPARE"
+   ],
+   [
+    "key-start-5",
+    "ams",
+    "start",
+    "{\"file_id\": 2, \"slots\": [\"A4\", \"A1\"]}",
+    "confirmed",
+    "osservato stato PREPARE"
+   ],
+   [
+    "key-start-6",
+    "a1",
+    "start",
+    "{\"file_id\": 1}",
+    "confirmed",
+    "osservato stato PREPARE"
+   ],
+   [
+    "key-start-7",
+    "ams",
+    "start",
+    "{\"reprint\": {\"filament\": \"PLA\", \"filaments\": [{\"color\": \"#FF0000\", \"id\": 1, \"type\": \"PLA\"}], \"name\": \"sopra.gcode.3mf\", \"path\": \"sopra.gcode.3mf\", \"plate\": 1}}",
+    "confirmed",
+    "osservato stato PREPARE"
+   ],
+   [
+    "key-start-8",
+    "kl",
+    "start",
+    "{\"reprint\": {\"name\": \"dir/x.gcode\", \"path\": \"dir/x.gcode\"}}",
+    "confirmed",
+    "osservato stato RUNNING"
+   ],
+   [
+    "key-start-9",
+    "a1",
+    "start",
+    "{\"file_id\": 1}",
+    "not_applied",
+    "stato riletto: IDLE"
+   ],
+   [
+    "key-gcode-1",
+    "a1",
+    "gcode",
+    "{\"gcode\": \"G28 X\"}",
+    "sent",
+    "G28 X"
+   ]
+  ]
+ ],
+ [
+  [
+   "table",
+   "locks"
+  ],
+  []
+ ],
+ [
+  [
+   "table",
+   "uploads"
+  ],
+  [
+   [
+    3,
+    "scelto.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    1405,
+    9.15,
+    null,
+    "[3]"
+   ],
+   [
+    4,
+    "altro.gcode.3mf",
+    "Bambu Lab P1S",
+    "0.4",
+    "PLA",
+    1405,
+    9.15,
+    null,
+    null
+   ],
+   [
+    5,
+    "ugello.gcode.3mf",
+    "A1",
+    "0.6",
+    "PLA",
+    1405,
+    9.15,
+    null,
+    null
+   ],
+   [
+    6,
+    "cube.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    525,
+    3.2,
+    "Textured PEI Plate",
+    "[254]"
+   ],
+   [
+    7,
+    "cube_1.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    525,
+    3.2,
+    "Textured PEI Plate",
+    "[254]"
+   ],
+   [
+    8,
+    "cube_2.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    525,
+    3.2,
+    "Textured PEI Plate",
+    "[254]"
+   ],
+   [
+    9,
+    "due.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    525,
+    3.2,
+    "Textured PEI Plate",
+    "[0, 3]"
+   ],
+   [
+    10,
+    "kl.gcode.3mf",
+    "A1",
+    "0.4",
+    "PLA",
+    525,
+    3.2,
+    "Textured PEI Plate",
+    "[254]"
+   ]
+  ]
+ ],
+ [
+  [
+   "table",
+   "settings"
+  ],
+  [
+   [
+    "",
+    "file_seq",
+    "10"
+   ],
+   [
+    "a1",
+    "pygmy_start_photo",
+    "off"
+   ],
+   [
+    "a1",
+    "plate_pending",
+    "0"
+   ]
+  ]
+ ],
+ [
+  [
+   "table",
+   "print_requests"
+  ],
+  [
+   [
+    1,
+    "a1",
+    "https://www.printables.com/model/1-cube",
+    1800000000.0,
+    0,
+    "cancelled",
+    null,
+    "Which one?",
+    null,
+    0,
+    "printables",
+    null,
+    null,
+    "The first",
+    1,
+    "orca",
+    null,
+    null,
+    null,
+    null,
+    null
+   ],
+   [
+    2,
+    "a1",
+    "https://www.printables.com/model/1-cube",
+    1800000000.0,
+    0,
+    "ready",
+    6,
+    "Also on this page: other.3mf",
+    "[6]",
+    0,
+    "printables",
+    null,
+    null,
+    null,
+    2,
+    "server",
+    "{\"infill\": 20}",
+    "external",
+    null,
+    null,
+    null
+   ],
+   [
+    3,
+    "a1",
+    "https://www.printables.com/model/1-cube",
+    1800000000.0,
+    0,
+    "started",
+    8,
+    null,
+    "[7, 8]",
+    1,
+    "printables",
+    "cube.stl",
+    7,
+    null,
+    3,
+    "server",
+    "{\"infill\": 15, \"reorient\": true}",
+    null,
+    "{\"plates\": 1, \"colors\": []}",
+    "slice",
+    "[\"external\"]"
+   ],
+   [
+    4,
+    "ams",
+    "",
+    1800000000.0,
+    0,
+    "ready",
+    9,
+    null,
+    "[9]",
+    0,
+    "upload",
+    "due.3mf",
+    410,
+    null,
+    1,
+    "server",
+    "{\"fresh\": true}",
+    null,
+    "{\"plates\": 1, \"colors\": [\"#FFFFFF\", \"#FF0000\"]}",
+    "slice",
+    "[\"A1\", \"A4\"]"
+   ],
+   [
+    5,
+    "kl",
+    "",
+    1800000000.0,
+    0,
+    "ready",
+    10,
+    null,
+    "[10]",
+    0,
+    "upload",
+    "kl.stl",
+    7,
+    null,
+    1,
+    "server",
+    "{}",
+    null,
+    "{\"plates\": 1, \"colors\": []}",
+    "slice",
+    "[\"external\"]"
+   ],
+   [
+    6,
+    "a1",
+    "",
+    1800000000.0,
+    0,
+    "failed",
+    null,
+    "Could not slice this model: too small",
+    null,
+    0,
+    "upload",
+    "bad.stl",
+    1,
+    null,
+    1,
+    "server",
+    null,
+    "external",
+    null,
+    null,
+    null
+   ]
+  ]
+ ],
+ [
+  [
+   "table",
+   "queue"
+  ],
+  []
+ ],
+ [
+  [
+   "table",
+   "prints"
+  ],
+  [
+   [
+    1,
+    "a1",
+    "cubo.gcode.3mf",
+    "pygmy",
+    "1",
+    1800000000.0,
+    null,
+    1
+   ],
+   [
+    2,
+    "ams",
+    "scelto.gcode.3mf",
+    "pygmy",
+    "3",
+    1800000000.0,
+    null,
+    1
+   ],
+   [
+    3,
+    "ams",
+    "due.gcode.3mf",
+    "pygmy",
+    "2",
+    1800000000.0,
+    null,
+    1
+   ],
+   [
+    4,
+    "a1",
+    "cubo.gcode.3mf",
+    "pygmy",
+    "1",
+    1800000000.0,
+    null,
+    1
+   ],
+   [
+    5,
+    "ams",
+    "sopra.gcode.3mf",
+    "pygmy",
+    null,
+    1800000000.0,
+    null,
+    0
+   ],
+   [
+    6,
+    "kl",
+    "dir/x.gcode",
+    "pygmy",
+    null,
+    1800000000.0,
+    null,
+    0
+   ],
+   [
+    7,
+    "a1",
+    "cubo.gcode.3mf",
+    "pygmy",
+    "1",
+    1800000000.0,
+    "ok",
+    1
+   ]
+  ]
+ ]
+]

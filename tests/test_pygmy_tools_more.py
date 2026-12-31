@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
 from printer_link import PUSHALL  # noqa: E402
+from tools import camera  # noqa: E402
 
 PROFILE = {"command_timeout_s": 0.3, "supports": {"stop": True, "start": True}}
 JPEG = b"\xff\xd8photo"
@@ -27,7 +28,7 @@ class MoreTools(unittest.TestCase):
         server.open_db(str(tmp / "state.db"))
         server.AXES.clear()
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")
-        photo = mock.patch.object(server, "with_light", return_value=(JPEG, True))
+        photo = mock.patch.object(camera, "with_light", return_value=(JPEG, True))
         photo.start()
         self.addCleanup(photo.stop)
 

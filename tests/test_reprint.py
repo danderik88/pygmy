@@ -7,8 +7,11 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 sys.path.insert(0, str(Path(__file__).parent))
-from pygmy import printer_link, server  # noqa: E402
+from testkit import server  # noqa: E402
+import printer_link  # noqa: E402
 from test_pygmy_print_start import PrintStartTest, make_3mf, payload  # noqa: E402
+from core import commands  # noqa: E402
+from tools import files, print_start  # noqa: E402
 
 
 class ReprintTest(PrintStartTest):
@@ -16,7 +19,7 @@ class ReprintTest(PrintStartTest):
     def setUp(self):
         super().setUp()
         server.PRINTER_FILES.clear()
-        spawn = mock.patch.object(server, "PF_SPAWN", lambda fn: None)  # no background read: the cache is set by hand
+        spawn = mock.patch.object(files, "PF_SPAWN", lambda fn: None)  # no background read: the cache is set by hand
         spawn.start()
         self.addCleanup(spawn.stop)
         dl = mock.patch.object(server.ftps, "download", return_value=make_3mf())
@@ -70,7 +73,7 @@ class ReprintTest(PrintStartTest):
         link.start_print.side_effect = self.started
         self.listing([{"name": "cubo.gcode", "path": "cubo.gcode", "when": 1, "result": "ok", "on_printer": True},
                       {"name": "gone.gcode", "path": None, "when": 1, "result": "ok", "on_printer": False}])
-        with mock.patch.object(server, "link_of", return_value=link), mock.patch.object(server, "load_profile", return_value={**server.PROFILE, "kind": "moonraker"} if hasattr(server, "PROFILE") else {"kind": "moonraker", "supports": {"start": True}, "limits": {}}):
+        with mock.patch.dict(self.app.links, a1=link), mock.patch.object(commands, "load_profile", return_value={**server.PROFILE, "kind": "moonraker"} if hasattr(server, "PROFILE") else {"kind": "moonraker", "supports": {"start": True}, "limits": {}}):
             with self.assertRaisesRegex(server.ToolError, "no longer on"):
                 self.reprint("gone.gcode")
             token = payload(self.reprint("cubo.gcode"))["confirm_token"]
@@ -150,7 +153,7 @@ class ReprintTest(PrintStartTest):
     def test_reprint_waits_for_the_listing_read_then_says_busy(self):
         self.listing([{"name": "cubo.gcode.3mf", "path": "cubo.gcode.3mf", "when": 1, "result": None, "on_printer": True}])
         lock = server.ftps_lock("a1")
-        with mock.patch.object(server, "FTPS_WAIT", 0.05), lock:
+        with mock.patch.object(print_start, "FTPS_WAIT", 0.05), lock:
             with self.assertRaisesRegex(server.ToolError, "is busy reading its files, try again in a moment"):
                 self.reprint()
         self.download.assert_not_called()
@@ -162,7 +165,7 @@ class ReprintTest(PrintStartTest):
         link.snapshot.side_effect = lambda: json.loads(json.dumps(self.state))
         link.start_print.side_effect = self.started
         self.listing([{"name": "dir/x.gcode", "path": "dir/x.gcode", "when": 1, "result": "ok", "on_printer": True}])
-        with mock.patch.object(server, "link_of", return_value=link), mock.patch.object(server, "load_profile", return_value={"kind": "moonraker", "supports": {"start": True}, "limits": {}}):
+        with mock.patch.dict(self.app.links, a1=link), mock.patch.object(commands, "load_profile", return_value={"kind": "moonraker", "supports": {"start": True}, "limits": {}}):
             with self.assertRaisesRegex(server.ToolError, "no longer on"):
                 self.reprint("dir/y.gcode")
             self.confirm(payload(self.reprint("dir/x.gcode"))["confirm_token"])
@@ -170,7 +173,7 @@ class ReprintTest(PrintStartTest):
 
     def test_reprint_refused_when_locked_before_download(self):
         self.listing([])
-        with mock.patch.object(server, "assert_unlocked", side_effect=server.ToolError("recheck first")):
+        with mock.patch.object(commands, "assert_unlocked", side_effect=server.ToolError("recheck first")):
             with self.assertRaisesRegex(server.ToolError, "recheck first"):
                 self.reprint()
         self.download.assert_not_called()

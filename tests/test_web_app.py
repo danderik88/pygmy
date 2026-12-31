@@ -1,4 +1,5 @@
 """The phone page and its camera frame, served by pygmy-mcp."""
+import http.client
 import io
 import json
 import sys
@@ -12,8 +13,9 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from testkit import installed, make_app, server  # noqa: E402
+from tools import camera, status  # noqa: E402
 
 TOKEN = "t" * 40
 JPEG = b"\xff\xd8frame"
@@ -47,13 +49,13 @@ class WebApp(unittest.TestCase):
         self.assertNotIn(TOKEN.encode(), body)
 
     def test_camera_needs_token(self):
-        with mock.patch.object(server, "capture_jpeg", return_value=JPEG) as cap:
+        with mock.patch.object(camera, "capture_jpeg", return_value=JPEG) as cap:
             self.assertEqual(self.get("/camera/a1")[0], 401)
             self.assertEqual(self.get("/camera/a1", "x" * 40)[0], 401)
         cap.assert_not_called()
 
     def test_camera_unknown_alias_404(self):
-        with mock.patch.object(server, "capture_jpeg", return_value=JPEG) as cap:
+        with mock.patch.object(camera, "capture_jpeg", return_value=JPEG) as cap:
             self.assertEqual(self.get("/camera/p1s", TOKEN)[0], 404)
         cap.assert_not_called()
 
@@ -77,16 +79,32 @@ class WebApp(unittest.TestCase):
             self.assertNotEqual(err.exception.code, 200)
 
     def test_camera_returns_jpeg_without_light(self):
-        with mock.patch.object(server, "capture_jpeg", return_value=JPEG) as cap, \
-                mock.patch.object(server, "with_light") as light:
+        with mock.patch.object(camera, "capture_jpeg", return_value=JPEG) as cap, \
+                mock.patch.object(camera, "with_light") as light:
             code, ctype, body = self.get("/camera/a1", TOKEN)
         self.assertEqual((code, ctype, body), (200, "image/jpeg", JPEG))
-        cap.assert_called_once_with(1)
+        cap.assert_called_once_with(server.APP, 1)
         light.assert_not_called()
 
     def test_camera_error_is_502(self):
-        with mock.patch.object(server, "capture_jpeg", side_effect=server.ToolError("giù")):
+        with mock.patch.object(camera, "capture_jpeg", side_effect=server.ToolError("giù")):
             self.assertEqual(self.get("/camera/a1", TOKEN)[0], 502)
+
+    def test_one_connection_sees_the_app_of_each_request(self):
+        conn = http.client.HTTPConnection("127.0.0.1", self.httpd.server_address[1], timeout=5)
+        self.addCleanup(conn.close)
+
+        def ping(token):
+            conn.request("POST", "/", b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}', {"Authorization": "Bearer " + token})
+            resp = conn.getresponse()
+            resp.read()
+            return resp.status
+        self.assertEqual(ping(TOKEN), 200)
+        sock = conn.sock
+        with installed(make_app(cfg={"printers": {}, "tokens": {"other": "o" * 40}, "control": False})):
+            self.assertEqual(ping("o" * 40), 200)
+            self.assertIs(conn.sock, sock)  # the same connection, so the same Handler
+            self.assertEqual(ping(TOKEN), 401)
 
     def test_other_paths_still_refused(self):
         self.assertEqual(self.get("/etc/passwd")[0], 401)
@@ -98,8 +116,8 @@ class WebApp(unittest.TestCase):
         req = urllib.request.Request(self.base + "/", data=body, method="POST",
                                      headers={"Authorization": "Bearer " + TOKEN, "Content-Type": "application/json"})
         err = io.StringIO()
-        with redirect_stderr(err), mock.patch.object(server, "status_of", return_value={"state": "IDLE"}), \
-                mock.patch.object(server, "DB", None):
+        with redirect_stderr(err), installed(make_app(db=None, cfg=dict(server.CFG))), \
+                mock.patch.object(status, "status_of", return_value={"state": "IDLE"}):
             with urllib.request.urlopen(req, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
         self.assertNotIn("tools/call status", err.getvalue())

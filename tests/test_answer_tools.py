@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
+from tools import options  # noqa: E402
 
 PROFILE = {"command_timeout_s": 0.3, "supports": {"stop": True, "start": True}}
 
@@ -59,11 +60,11 @@ class AnswerTools(unittest.TestCase):
         self.assertNotIn("a1", server.AXES)
 
     def test_resume_type_carries_err_and_job(self):
-        payload = server.ANSWER_PAYLOADS[2]({"full_code": "0500400E"}, {"job_id": "77"})
+        payload = options.ANSWER_PAYLOADS[2]({"full_code": "0500400E"}, {"job_id": "77"})
         self.assertEqual(payload["print"], {"command": "resume", "err": "0500400E", "param": "reserve", "job_id": "77"})
 
     def test_clean_print_error_payload(self):
-        payload = server.ANSWER_PAYLOADS[11]({"full_code": "07FF8007"}, {"subtask_id": "88"})
+        payload = options.ANSWER_PAYLOADS[11]({"full_code": "07FF8007"}, {"subtask_id": "88"})
         self.assertEqual(payload["print"], {"command": "clean_print_error", "subtask_id": "88", "print_error": 0x07FF8007})
 
     def test_code_cleared_refuses(self):

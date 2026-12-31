@@ -5,9 +5,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-sys.path.insert(0, str(Path(__file__).parent))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
 import test_pygmy_print_start as base  # noqa: E402
 
 
@@ -16,22 +15,19 @@ class StartPhoto(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(base.PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={"imac": base.AUTH}, control=True,
-                          profiles=str(tmp), public_url="http://pygmy.test:8765")
+        app = self.enterContext(installed(make_app(db=None, cfg={
+            "printers": {"a1": 1}, "tokens": {"imac": base.AUTH}, "control": True, "profiles": str(tmp),
+            "public_url": "http://pygmy.test:8765"})))
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
-        server.PHOTOS.clear()
         self.state = {
             "connected": True, "state": "FAILED", "hms_errors": [], "ams": [],
             "vt_tray": [{"id": 254, "tray_type": "PLA"}], "nozzles": [{"nozzle_diameter": "0.4"}],
         }
         self.link = mock.Mock(host="h", access_code="c", fingerprint_dir=self.tmp.name)
         self.link.snapshot.side_effect = lambda: json.loads(json.dumps(self.state))
-        link_patch = mock.patch.object(server, "link_of", return_value=self.link)
-        link_patch.start()
-        self.addCleanup(link_patch.stop)
-        server.FEEDS["a1"] = base.FakeFeed()
-        self.addCleanup(server.FEEDS.clear)
+        app.links["a1"] = self.link
+        app.feeds["a1"] = base.FakeFeed()
 
     def tearDown(self):
         server.DB.close()

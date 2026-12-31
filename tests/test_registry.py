@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import ROOT, installed, make_app, server  # noqa: E402
 from core.registry import Registry  # noqa: E402
 from core.tool_order import APP_TOOL_ORDER, TOOL_ORDER  # noqa: E402
+from tools import status  # noqa: E402
 
 OPEN_TOOLS = ["status", "list_printers", "printer_info", "camera_snapshot", "plate_photo", "hms_diagnose", "error_log",
               "print_objects", "ready_files", "printer_files", "queue_list", "print_requests"]
@@ -92,7 +93,7 @@ class ServerToolsTest(unittest.TestCase):
         self.assertEqual(set(server.APP_TOOLS) & {t["name"] for t in listed(True)}, {"orca_cloud", "ams_dry"})  # in both tables
 
     def test_entries_keep_their_shape(self):
-        self.assertIs(server.TOOLS["status"][0], server.tool_status)
+        self.assertIs(server.TOOLS["status"][0].__wrapped__, status.tool_status)
         self.assertIs(server.APP_TOOLS["ams_dry"][0], server.TOOLS["ams_dry"][0])
         for name, (fn, description, schema, control) in server.TOOLS.items():
             self.assertTrue(callable(fn) and description and type(control) is bool, name)
@@ -107,17 +108,19 @@ class LayoutTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / "app"
             shutil.copytree(ROOT / "src" / "pygmy", app, ignore=shutil.ignore_patterns("__pycache__"))
-            code = ("import runpy; s = runpy.run_path('app/server.py'); from tools import accessories, power; from ha import bridge; "
-                    "print(len(s['TOOLS']), len(s['APP_TOOLS']), accessories.__file__, bridge.__file__)")
+            names = ("core.commands", "core.db", "core.runtime", "tools.accessories", "tools.camera", "tools.devices", "tools.filament", "tools.motion", "tools.options", "tools.orca", "tools.power", "tools.print_send", "tools.print_start", "tools.printers", "tools.requests", "tools.spaghetti", "ha.bridge",
+                     "pygmy_http.auth", "pygmy_http.handler", "pygmy_http.pairing", "pygmy_http.routes", "pygmy_http.rpc")
+            code = (f"import runpy, sys; s = runpy.run_path('app/server.py'); a = s['APP']; print(len(a.tools), len(a.app_tools), "
+                    f"*(sys.modules[name].__file__ for name in {names}))")
             run = subprocess.run([sys.executable, "-c", code], cwd=tmp, capture_output=True, text=True, timeout=60)
             self.assertEqual(run.returncode, 0, run.stderr)
-            tools, app_tools, where, ha_where = run.stdout.split()
+            tools, app_tools, *files = run.stdout.split()
             self.assertEqual((int(tools), int(app_tools)), (len(server.TOOLS), len(server.APP_TOOLS)))
-            self.assertEqual(Path(where).resolve(), (app / "tools" / "accessories.py").resolve())
-            self.assertEqual(Path(ha_where).resolve(), (app / "ha" / "bridge.py").resolve())
+            self.assertEqual([Path(f).resolve() for f in files],
+                             [(app / f"{name.replace('.', '/')}.py").resolve() for name in names])
 
     def test_split_modules_never_import_the_server(self):
-        for folder in ("core", "ha", "tools"):
+        for folder in ("core", "ha", "pygmy_http", "tools"):
             for path in (ROOT / "src" / "pygmy" / folder).glob("*.py"):
                 self.assertIsNone(re.search(r"^\s*(from|import) (pygmy|server)\b", path.read_text(), re.M), path.name)
 

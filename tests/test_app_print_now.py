@@ -14,8 +14,11 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy_http import rpc  # noqa: E402
+from core import commands  # noqa: E402
+from tools import requests, status  # noqa: E402
 
 PAGE = (ROOT / "src" / "pygmy" / "app.html").read_text()
 TOKEN = "t" * 40
@@ -30,7 +33,7 @@ class ModelPut(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         seen = {}
 
-        def fake_upload(alias, name, data, engine=None, choices=None, slot=None, draft=False):
+        def fake_upload(app, alias, name, data, engine=None, choices=None, slot=None, draft=False):
             seen.update(alias=alias, name=name, engine=engine, choices=choices, slot=slot)
             return {"request_id": 1}
 
@@ -39,19 +42,19 @@ class ModelPut(unittest.TestCase):
                f"?engine=server&slot=A1&choices={urllib.parse.quote(json.dumps(choices))}")
         req = urllib.request.Request(url, data=b"mesh", method="PUT")
         req.add_header("Authorization", "Bearer " + TOKEN)
-        with mock.patch.object(server, "upload_model", fake_upload):
+        with mock.patch.object(requests, "upload_model", fake_upload):
             with urllib.request.urlopen(req, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
         self.assertEqual(seen, {"alias": "a1", "name": "part.3mf", "engine": "server",
                                 "choices": choices, "slot": "A1"})
 
     def test_no_query_keeps_the_plain_upload(self):
-        self.assertEqual(server.parse_model_put("/model/a1/part.3mf"), ("a1", "part.3mf", None, None, None))
+        self.assertEqual(rpc.parse_model_put("/model/a1/part.3mf"), ("a1", "part.3mf", None, None, None))
 
     def test_choices_must_be_a_json_object(self):
         for bad in ('["x"]', "nope", '"text"'):
             with self.assertRaises(server.ToolError):
-                server.parse_model_put("/model/a1/part.3mf?choices=" + urllib.parse.quote(bad))
+                rpc.parse_model_put("/model/a1/part.3mf?choices=" + urllib.parse.quote(bad))
 
 
 class PrinterInfoOrcaCad(unittest.TestCase):
@@ -59,11 +62,10 @@ class PrinterInfoOrcaCad(unittest.TestCase):
               "nozzles": [{}], "vt_tray": []}
 
     def info(self, cfg):
-        with mock.patch.object(server, "read_status", lambda alias: self.STATUS), \
-                mock.patch.object(server, "load_profile", lambda alias: {"model": "A1"}), \
+        with mock.patch.object(status, "read_status", lambda links, alias: self.STATUS), \
+                mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "A1"}), \
                 mock.patch.object(server.slicer, "available", lambda: False), \
-                mock.patch.object(server, "DB", None), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, **cfg}):
+                installed(make_app(db=None, cfg={"printers": {"a1": 1}, **cfg})):
             return json.loads(server.tool_printer_info({"printer": "a1"})[0]["text"])
 
     def test_printer_info_orca_cad_flag(self):

@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 ftps = server.ftps
 import test_filament_newprint as base  # noqa: E402
+from tools import files  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\nfake-plate"
 
@@ -62,7 +63,7 @@ class FileThumb(unittest.TestCase):
     def test_thumb_klipper(self):
         link = mock.Mock(spec=server.MoonrakerLink)
         link.thumbnail.return_value = PNG
-        with mock.patch.object(server, "link_of", return_value=link):
+        with mock.patch.dict(server.LINKS, {"a1": link}):
             out = self.thumb(path="dir/a.gcode")
         self.assertEqual(base64.b64decode(out["png"]), PNG)
         link.thumbnail.assert_called_once_with("dir/a.gcode")
@@ -98,7 +99,7 @@ class FileThumb(unittest.TestCase):
         self.assertIn("no longer", out["note"])
         link = mock.Mock(spec=server.MoonrakerLink)
         link.thumbnail.return_value = None
-        with mock.patch.object(server, "link_of", return_value=link):
+        with mock.patch.dict(server.LINKS, {"a1": link}):
             self.assertIsNone(self.thumb(path="x.gcode")["png"])
 
     def _real_ftp(self, name, blob, **attrs):
@@ -210,10 +211,10 @@ class FileThumb(unittest.TestCase):
         self.assertFalse(made[0].quit_sent)  # no QUIT on a line that never answered
 
     def test_thumb_picks_the_sliced_plate(self):
-        self.assertEqual(server._thumb_pick(["Metadata/plate_1.png", "Metadata/plate_3.png", "Metadata/plate_3.gcode"]),
+        self.assertEqual(files._thumb_pick(["Metadata/plate_1.png", "Metadata/plate_3.png", "Metadata/plate_3.gcode"]),
                          "Metadata/plate_3.png")
-        self.assertEqual(server._thumb_pick(["Metadata/plate_2.png", "Metadata/plate_5.gcode"]), "Metadata/plate_2.png")
-        self.assertIsNone(server._thumb_pick(["Metadata/plate_1.gcode", "3D/3dmodel.model"]))
+        self.assertEqual(files._thumb_pick(["Metadata/plate_2.png", "Metadata/plate_5.gcode"]), "Metadata/plate_2.png")
+        self.assertIsNone(files._thumb_pick(["Metadata/plate_1.gcode", "3D/3dmodel.model"]))
 
     def test_cache_capped_oldest_first(self):
         folder = server.thumbs_dir()
@@ -223,7 +224,7 @@ class FileThumb(unittest.TestCase):
             f.write_text("x" * 10)
             import os
             os.utime(f, (100 + i, 100 + i))
-        with mock.patch.object(server, "THUMB_CAP", 25):
+        with mock.patch.object(files, "THUMB_CAP", 25):
             server.prune_thumbs()
         self.assertEqual(sorted(p.name for p in folder.iterdir()), ["old1.b64", "old2.b64"])
 

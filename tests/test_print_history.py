@@ -1,6 +1,5 @@
 """Print history: Pygmy remembers the prints it starts."""
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -9,6 +8,8 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
+from core import commands  # noqa: E402
+from tools import print_send  # noqa: E402
 from test_filament_newprint import FilamentNewPrint, make_3mf  # noqa: E402
 
 
@@ -97,8 +98,8 @@ class PrintHistory(FilamentNewPrint):
 
     def test_unconfirmed_start_is_recorded(self):
         fid = server.upload_file("a.gcode.3mf", make_3mf())["file_id"]
-        with mock.patch.object(server, "wait_for_outcome", return_value=("IDLE", False)), \
-                mock.patch.object(server.ftps, "upload"), mock.patch.object(server, "check_fingerprint"):
+        with mock.patch.object(commands, "wait_for_outcome", return_value=("IDLE", False)), \
+                mock.patch.object(server.ftps, "upload"), mock.patch.object(print_send, "check_fingerprint"):
             out = server.execute("a1", "start", {"file_id": fid}, "key-unconfirmed1")
         self.assertEqual(out["outcome"], "unknown", out)
         row = server.print_history("a1", 1)[0]

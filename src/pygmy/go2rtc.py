@@ -4,8 +4,6 @@ The config is static; Pygmy adds and removes streams through go2rtc's API at run
 frames back for photos and the plate sensor. Every call soft-fails: Pygmy works as before when
 go2rtc is down, only the RTSP and WebRTC cameras go missing.
 """
-import hashlib
-import hmac
 import json
 import os
 import sys

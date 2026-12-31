@@ -10,7 +10,8 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 import sqlite3
 from unittest import mock
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from testkit import installed, make_app, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 STATUS = {"queue_files": ["a.gcode.3mf", "b.gcode.3mf"], "ready_files": ["c.gcode.3mf"], "requests_pending": 1}
@@ -58,7 +59,7 @@ class Extras(unittest.TestCase):
                          "INSERT INTO uploads VALUES (1,'a'),(2,'b'),(3,'gone');"
                          "INSERT INTO queue (printer, file_id) VALUES ('a1',1),('a1',2),('p1s',1),('a1',3);"
                          "INSERT INTO print_requests (printer, status) VALUES ('a1','pending'),('a1','done'),('p1s','pending');")
-        with mock.patch.object(server, "DB", db), mock.patch.object(server.library, "exists", lambda f: f != 3):
+        with installed(make_app(db=db)), mock.patch.object(server.library, "exists", lambda f: f != 3):
             out = server.pygmy_lists("a1")
         self.assertEqual(out, {"queue_files": ["a", "b"], "ready_files": ["b", "a"], "requests_pending": 1})
 

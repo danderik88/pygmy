@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from core import commands  # noqa: E402
+from tools import printers  # noqa: E402
 
 PAGE = (ROOT / "src" / "pygmy" / "app.html").read_text()
 SERIAL = "00M09D470300123"
@@ -29,7 +31,7 @@ class Fixture(unittest.TestCase):
                                        names={"a1": "Alpha", "p1s": "Bravo"}, shared=server.ha_shared)
         self.app.ha = self.bridge
         self.enterContext(mock.patch.object(
-            server, "tool_camera_urls", lambda args: [{"text": json.dumps({"rtsp": "rtsp://192.0.2.9/" + args["printer"]})}]))
+            printers, "tool_camera_urls", lambda app, args: [{"text": json.dumps({"rtsp": "rtsp://192.0.2.9/" + args["printer"]})}]))
 
     def set_share(self, alias, on):
         server.tool_set_ha_share({"printer": alias, "on": on})
@@ -97,8 +99,8 @@ class Share(Fixture):
         with self.assertRaises(server.ToolError) as ctx:
             server.ha_action("a1", "pause", None, "k")
         self.assertEqual(str(ctx.exception), "Alpha is not shared with Home Assistant (Pygmy, printer Options)")
-        with mock.patch.object(server, "require_support"), mock.patch.object(server, "execute", return_value=[]), \
-                mock.patch.object(server, "command_reply", return_value=None):
+        with mock.patch.object(commands, "require_support"), mock.patch.object(commands, "execute", return_value=[]), \
+                mock.patch.object(commands, "command_reply", return_value=None):
             server.ha_action("p1s", "pause", None, "k")  # the shared one still works
 
     def test_bridge_command_refused_with_the_reason(self):

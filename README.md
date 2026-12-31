@@ -315,7 +315,7 @@ cd .. && rm -rf pygmy
 - [tlabcustomaudio](https://github.com/tlabcustomaudio) for H2D support, and the beta testers.
 
 If Pygmy saved you a trip to the printer, you can [buy me a coffee](https://paypal.me/merighidaniel).
-Contributing: tests with `python3 -m unittest discover -s tests`; only documented LAN interfaces.
+Contributing: [CONTRIBUTING.md](CONTRIBUTING.md) explains how the code is laid out and how to add to it. Only documented LAN interfaces.
 
 ## ⚖️ Disclaimer and license
 

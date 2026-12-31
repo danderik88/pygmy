@@ -1,4 +1,5 @@
 """What a tool declares and returns: the input schema helpers, the shared arguments and the text reply."""
+import base64
 import json
 
 
@@ -39,6 +40,10 @@ def optional_axes(**extra):
     result = schema(**MOVE_AXES, **extra)
     result["required"] = ["printer", *extra]
     return result
+
+
+def image_content(jpeg):
+    return {"type": "image", "data": base64.b64encode(jpeg).decode(), "mimeType": "image/jpeg"}
 
 
 def as_text(data):

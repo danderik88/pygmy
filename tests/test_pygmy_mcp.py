@@ -8,8 +8,8 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).parent))
+from testkit import installed, make_app, server  # noqa: E402
 
 BEARER = "m" * 40
 SERIAL = "03919A000000000"
@@ -51,8 +51,8 @@ class McpTest(unittest.TestCase):
     def setUpClass(cls):
         cls.mcp = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=cls.mcp.serve_forever, daemon=True).start()
-        server.CFG.update(printers={"a1": 1}, tokens={"imac": BEARER})
-        server.DB = None  # read-only server: no state database
+        # Read-only server: no state database.
+        cls.enterClassContext(installed(make_app(db=None, cfg={"printers": {"a1": 1}, "tokens": {"imac": BEARER}})))
 
     @classmethod
     def tearDownClass(cls):

@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import onboard, server  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
+from core import commands  # noqa: E402
+from tools import camera, motion  # noqa: E402
 
 PROFILE = {"command_timeout_s": 0.3, "supports": {"stop": True, "start": True}}
 JPEG = b"\xff\xd8photo"
@@ -37,10 +39,10 @@ class Axes(unittest.TestCase):
         def tick():
             self.now += 60
             return self.now
-        clock = mock.patch.object(server, "CLOCK", tick)
+        clock = mock.patch.object(server.APP, "clock", tick)
         clock.start()
         self.addCleanup(clock.stop)
-        photo = mock.patch.object(server, "with_light", return_value=(JPEG, True))
+        photo = mock.patch.object(camera, "with_light", return_value=(JPEG, True))
         photo.start()
         self.addCleanup(photo.stop)
 
@@ -247,7 +249,7 @@ class Axes(unittest.TestCase):
 
     def p1(self):
         """Make the A1 test printer answer with the P1 envelope, the only one with verified home_flag bits."""
-        return mock.patch.multiple(server, envelope_name_of=mock.Mock(return_value="P1"),
+        return mock.patch.multiple(motion, envelope_name_of=mock.Mock(return_value="P1"),
                                    envelope_of=mock.Mock(return_value=server.ENVELOPES["P1"]))
 
     def test_home_flag_bits_make_p1_homed(self):
@@ -319,11 +321,11 @@ class Axes(unittest.TestCase):
 
     def test_second_move_refused_while_busy(self):
         self.home()
-        with mock.patch.object(server, "CLOCK", return_value=100.0):
+        with mock.patch.object(server.APP, "clock", return_value=100.0):
             self.confirm_move(x=-48, y=256, z=10)
             with self.assertRaisesRegex(server.ToolError, "Movimento precedente"):
                 self.move(y=200)
-        with mock.patch.object(server, "CLOCK", return_value=1000.0):
+        with mock.patch.object(server.APP, "clock", return_value=1000.0):
             self.move(y=200)
         self.assertEqual(server.AXES["a1"]["pos"]["y"], 200)
 
@@ -362,7 +364,7 @@ class Axes(unittest.TestCase):
         for tool in (server.tool_confirm_stop, server.tool_confirm_print_start):
             with self.subTest(tool=tool.__name__):
                 self.home()
-                with mock.patch.object(server, "execute", return_value=done):
+                with mock.patch.object(commands, "execute", return_value=done):
                     tool({"printer": "a1", "token": "t", "idempotency_key": self.key()})
                 self.assertRaises(server.ToolError, self.move, x=-48, y=0, z=10)
 
@@ -432,12 +434,12 @@ class P1Envelope(unittest.TestCase):
 class PlateRules(unittest.TestCase):
     def test_rules_take_the_printer_id_not_the_alias(self):
         with mock.patch.dict(server.CFG, {"printers": {"alpha": 7, "a1": 1}}), \
-             mock.patch.object(server, "envelope_of", side_effect=lambda a: server.ENVELOPES["P1" if a == "alpha" else "A1"]):
+             mock.patch.object(camera, "envelope_of", side_effect=lambda app, a: server.ENVELOPES["P1" if a == "alpha" else "A1"]):
             self.assertIn("CoreXY", server.plate_rules(7))
             self.assertIn("bed slinger", server.plate_rules(1))
 
     def test_rules_follow_the_model(self):
-        with mock.patch.object(server, "envelope_of", return_value=server.ENVELOPES["P1"]):
+        with mock.patch.object(camera, "envelope_of", return_value=server.ENVELOPES["P1"]):
             self.assertIn("CoreXY", server.plate_rules("alpha"))
-        with mock.patch.object(server, "envelope_of", return_value=server.ENVELOPES["A1"]):
+        with mock.patch.object(camera, "envelope_of", return_value=server.ENVELOPES["A1"]):
             self.assertIn("bed slinger", server.plate_rules("a1"))

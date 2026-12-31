@@ -8,6 +8,8 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from core import commands  # noqa: E402
+from ha import bridge  # noqa: E402
 
 STATUS = {"connected": True, "state": "RUNNING", "progress": 42, "remaining_time": 17, "layer_num": 3,
           "total_layers": 90, "subtask_name": "x", "speed_level": 2, "hms_count": 0, "chamber_light": True,
@@ -322,37 +324,37 @@ class ServerHaAction(unittest.TestCase):
 
     def test_actions_map_to_server_commands(self):
         done = {"printer": "a1", "action": "x", "outcome": "confirmed", "detail": ""}
-        with mock.patch.object(server, "execute", return_value=done) as execute, \
-                mock.patch.object(server, "require_support"):
+        with mock.patch.object(commands, "execute", return_value=done) as execute, \
+                mock.patch.object(commands, "require_support"):
             server.ha_action("a1", "pause", None, "ha-key-123")
             server.ha_action("a1", "stop", None, "ha-key-456")
-        self.assertEqual([c.args[:2] for c in execute.call_args_list], [("a1", "pause"), ("a1", "stop")])
-        with mock.patch.object(server, "set_light") as light:
+        self.assertEqual([c.args[1:3] for c in execute.call_args_list], [("a1", "pause"), ("a1", "stop")])
+        with mock.patch.object(bridge, "set_light") as light:
             server.ha_action("a1", "light", True, "ha-key-789")
-        light.assert_called_once_with(1, True)
+        light.assert_called_once_with(server.APP, 1, True)
 
     def test_unknown_action_refused(self):
-        with mock.patch.object(server, "execute") as execute:
+        with mock.patch.object(commands, "execute") as execute:
             self.assertRaises(server.ToolError, server.ha_action, "a1", "start", None, "ha-key-123")
         execute.assert_not_called()
 
     def test_new_actions_map_to_tools(self):
         args = {"printer": "a1"}
-        with mock.patch.object(server, "tool_set_print_speed") as speed, \
-                mock.patch.object(server, "tool_set_fan") as fan, \
-                mock.patch.object(server, "tool_set_print_option") as option, \
-                mock.patch.object(server, "tool_clear_errors") as clear, \
-                mock.patch.object(server, "tool_read_filament") as read:
+        with mock.patch.object(bridge, "tool_set_print_speed") as speed, \
+                mock.patch.object(bridge, "tool_set_fan") as fan, \
+                mock.patch.object(bridge, "tool_set_print_option") as option, \
+                mock.patch.object(bridge, "tool_clear_errors") as clear, \
+                mock.patch.object(bridge, "tool_read_filament") as read:
             server.ha_action("a1", "speed", 3, "k1")
             server.ha_action("a1", "fan_aux", 40, "k2")
             server.ha_action("a1", "opt_pygmy_spaghetti", True, "k3")
             server.ha_action("a1", "clear_errors", None, "k4")
             server.ha_action("a1", "read_a1", "A1", "k5")
-        speed.assert_called_once_with({**args, "level": 3, "idempotency_key": "k1"})
-        fan.assert_called_once_with({**args, "fan": "aux", "percent": 40, "idempotency_key": "k2"})
-        option.assert_called_once_with({**args, "option": "pygmy_spaghetti", "enabled": True, "idempotency_key": "k3"})
-        clear.assert_called_once_with({**args, "idempotency_key": "k4"})
-        read.assert_called_once_with({**args, "slot": "A1", "idempotency_key": "k5"})
+        speed.assert_called_once_with(server.APP, {**args, "level": 3, "idempotency_key": "k1"})
+        fan.assert_called_once_with(server.APP, {**args, "fan": "aux", "percent": 40, "idempotency_key": "k2"})
+        option.assert_called_once_with(server.APP, {**args, "option": "pygmy_spaghetti", "enabled": True, "idempotency_key": "k3"})
+        clear.assert_called_once_with(server.APP, {**args, "idempotency_key": "k4"})
+        read.assert_called_once_with(server.APP, {**args, "slot": "A1", "idempotency_key": "k5"})
 
     def test_temperature_and_start_stay_refused(self):
         for action in ("temperature", "start", "move", "load_filament"):

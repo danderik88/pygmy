@@ -1,22 +1,15 @@
 import json
-import sqlite3
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
 
 
 class DefaultProcess(unittest.TestCase):
     def setUp(self):
-        db = sqlite3.connect(":memory:")
-        db.execute("CREATE TABLE settings (printer TEXT, key TEXT, value TEXT, PRIMARY KEY (printer, key))")
-        patches = [mock.patch.object(server, "DB", db), mock.patch.object(server, "printer_id", lambda a: a["printer"])]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
+        self.enterContext(installed(make_app(cfg={"printers": {"e3k": 1, "a1": 2}, "tokens": {}, "control": True})))
         self.user = {"processes": {"0.20mm Standard @Creality E3K 0.6": {}, "Other": {}}}
 
     def save(self, process):

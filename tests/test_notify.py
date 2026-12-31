@@ -259,9 +259,12 @@ class AppSide(unittest.TestCase):
         for text in ("Notifications", "Add to Home Screen", 'serviceWorker.register("/sw.js")', 'rel="manifest"',
                      "notify_get", "push_subscribe", "notify_test"):
             self.assertIn(text, html)
-        src = (APP / "server.py").read_text()
-        for name in ("notify_get", "notify_set", "push_subscribe", "push_remove", "notify_test", '"/sw.js"', '"/manifest.json"'):
+        src = (APP / "tools" / "devices.py").read_text()
+        for name in ("notify_get", "notify_set", "push_subscribe", "push_remove", "notify_test"):
             self.assertIn(name, src)
+        routes = (APP / "pygmy_http" / "routes.py").read_text()
+        for name in ('"/sw.js"', '"/manifest.json"'):
+            self.assertIn(name, routes)
 
 
 class ReviewFixes(unittest.TestCase):

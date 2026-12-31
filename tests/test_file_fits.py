@@ -6,8 +6,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from core import commands  # noqa: E402
 
 A1 = {"model": "A1", "slicer_model": "Bambu Lab A1", "kind": "bambu"}
 RAW = {"nozzles": [{"nozzle_diameter": "0.4"}]}
@@ -43,9 +44,9 @@ class FileFitsTest(unittest.TestCase):
         db.execute("ALTER TABLE uploads ADD COLUMN plate TEXT")
         db.execute("INSERT INTO uploads (file_id, name, model, nozzle, filament) VALUES (1, 'x', 'Bambu Lab P1S', '0.4', 'PLA')")
         link = mock.Mock(snapshot=lambda: {"connected": True, "state": "FINISH", "ams": [], "nozzles": RAW["nozzles"], "vt_tray": [{}]})
-        with mock.patch.object(server, "link_of", lambda alias: link), mock.patch.object(server, "load_profile", lambda alias: A1), \
-                mock.patch.object(server, "DB", db), mock.patch.object(server.library, "exists", lambda fid: True), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True}):
+        with mock.patch.object(commands, "load_profile", lambda app, alias: A1), \
+                mock.patch.object(server.library, "exists", lambda fid: True), \
+                installed(make_app(db=db, links={"a1": link}, cfg={"printers": {"a1": 1}, "control": True})):
             reply = json.loads(server.tool_printer_info({"printer": "a1", "file_id": 1})[0]["text"])
             self.assertIn("is a Bambu Lab A1", reply["fits"])
             with self.assertRaises(server.ToolError):
@@ -55,7 +56,7 @@ class FileFitsTest(unittest.TestCase):
         tool = server.TOOLS["printer_info"][2]
         self.assertEqual(tool["properties"]["file_id"]["type"], "integer")
         self.assertEqual(tool["required"], ["printer"])
-        with mock.patch.object(server, "DB", None), mock.patch.dict(server.CFG, {"printers": {"a1": 1}}):
+        with installed(make_app(db=None, cfg={"printers": {"a1": 1}})):
             reply = server.dispatch({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                                      "params": {"name": "printer_info", "arguments": {"printer": "a1", "file_id": 1}}})
         self.assertTrue(reply["result"]["isError"])

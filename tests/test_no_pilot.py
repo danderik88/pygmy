@@ -8,11 +8,12 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import onboard, server  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from testkit import installed, make_app, server  # noqa: E402
+import onboard  # noqa: E402
 
 APP = (ROOT / "src" / "pygmy" / "app.html").read_text()
-SERVER = (ROOT / "src" / "pygmy" / "server.py").read_text()
+SERVER = "".join(p.read_text() for p in sorted((ROOT / "src" / "pygmy").rglob("*.py")))  # server.py and what was split out
 
 
 class EnvelopeFromStore(unittest.TestCase):
@@ -65,10 +66,7 @@ class ListPrinters(unittest.TestCase):
         onboard.save_store(Path(self.tmp.name) / "printers.json", {
             "delta": {"model": "N2S", "name": "Delta", "host": "192.168.0.10", "serial": "S1", "access_code": "11111111"},
             "mini": {"model": "N1", "name": "Mini", "host": "192.168.0.11", "serial": "S2", "access_code": "22222222"}})
-        for patch in (mock.patch.dict(server.CFG, {"printers": {"delta": "app:delta", "mini": "app:mini"}}),
-                      mock.patch.object(server, "DB", None)):
-            patch.start()
-            self.addCleanup(patch.stop)
+        self.enterContext(installed(make_app(db=None, cfg={"printers": {"delta": "app:delta", "mini": "app:mini"}})))
 
     def test_lists_aliases_and_names_without_secrets(self):
         result = json.loads(server.tool_list_printers({})[0]["text"])

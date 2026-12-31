@@ -1,6 +1,5 @@
 """Test kit: build an App with fakes and make it the server's shared state for one test."""
 import contextlib
-import dataclasses
 import sqlite3
 import sys
 from pathlib import Path
@@ -9,9 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 from pygmy import server  # noqa: E402
-
-
-NO_GLOBAL = ("server", "instance_id")  # App fields that never had a global in server.py
+from core.db import LockedDB, SCHEMA  # noqa: E402
 
 
 class FakeClock:
@@ -41,14 +38,17 @@ def set_ha_mode(app, mode):
 
 
 def memory_db():
-    db = server.LockedDB(sqlite3.connect(":memory:", check_same_thread=False))
-    db.executescript(server.SCHEMA)
+    db = LockedDB(sqlite3.connect(":memory:", check_same_thread=False))
+    db.executescript(SCHEMA)
     return db
 
 
 def make_app(clock=None, **overrides):
-    """An App with an in-memory database, no printers and a fake clock; `overrides` are App fields."""
-    fields = {"cfg": {"printers": {}, "tokens": {}, "control": False}, "server": server, **overrides}
+    """An App with an in-memory database, no printers and a fake clock for the accessories; `overrides` are App fields.
+    `clock` is also the one the moves read (`app.clock`); without it they read the real one."""
+    fields = {"cfg": {"printers": {}, "tokens": {}, "control": False}, "tools": server.TOOLS, "app_tools": server.APP_TOOLS, **overrides}
+    if clock:
+        fields["clock"] = clock
     if "db" not in fields:
         fields["db"] = memory_db()
     app = server.App(**fields)
@@ -61,11 +61,10 @@ def make_app(clock=None, **overrides):
 
 @contextlib.contextmanager
 def installed(app):
-    """Point server.APP and every global that mirrors an App field at `app`; put the old ones back on exit."""
-    new = {"APP": app, **{f.name.upper(): getattr(app, f.name) for f in dataclasses.fields(app) if f.name not in NO_GLOBAL}}
-    old = {name: getattr(server, name) for name in new}
-    vars(server).update(new)
+    """Make `app` the server's App: `server.APP`, and with it `server.CFG`, `server.DB` and every other name of a field.
+    The old one is back on exit."""
+    old, server.APP = server.APP, app
     try:
         yield app
     finally:
-        vars(server).update(old)
+        server.APP = old

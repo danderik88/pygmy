@@ -1,0 +1,52 @@
+{
+ "shopp1s": {
+  "host": "192.0.2.20",
+  "serial": "FAKEP1S",
+  "access_code": "Code1234",
+  "name": "Shop P1S",
+  "model": "C12",
+  "enclosure": true
+ },
+ "video": {
+  "host": "192.0.2.21",
+  "serial": "FAKEP2S",
+  "access_code": "Code1234",
+  "name": "Video",
+  "model": "N7",
+  "enclosure": false
+ },
+ "byip": {
+  "host": "192.0.2.23",
+  "serial": "030FAKEMINI",
+  "access_code": "Code1234",
+  "name": "By IP",
+  "model": "N1",
+  "enclosure": false
+ },
+ "sv08": {
+  "host": "192.0.2.60",
+  "port": 7125,
+  "api_key": "moonkey-abcdef",
+  "name": "SV08",
+  "model": "KLIPPER-SV08",
+  "limits": {
+   "nozzle_max_c": 300.0,
+   "bed_max_c": 110.0
+  }
+ },
+ "generic": {
+  "host": "192.0.2.61",
+  "port": 80,
+  "api_key": "",
+  "name": "Generic",
+  "model": "KLIPPER-GENERIC",
+  "limits": {
+   "nozzle_max_c": 300.0,
+   "bed_max_c": 110.0
+  },
+  "machine": {
+   "printable_height": "230"
+  },
+  "label": "Ender 3, modded"
+ }
+}

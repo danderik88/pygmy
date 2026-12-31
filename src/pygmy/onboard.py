@@ -68,7 +68,7 @@ def camera_kind(model_code):
 
 def chamber_sensor(model_code):
     """True: the model has a chamber sensor; False: it has none and echoes a constant 5 (A1, A1 mini, P1P, P1S);
-    None: not known here, the server decides from what the printer reports (server.chamber_reading)."""
+    None: not known here, the server decides from what the printer reports (tools/status.py: chamber_reading)."""
     return MODELS.get(model_code, {}).get("chamber_sensor")
 
 

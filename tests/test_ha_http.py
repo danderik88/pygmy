@@ -13,6 +13,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server, set_ha_mode  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from tools import printers  # noqa: E402
 
 TOKEN = "t" * 40
 
@@ -135,7 +136,7 @@ class HaHttpTest(unittest.TestCase):
         self.assertEqual(self.js("/ha/command", body={"topic": "t", "payload": "p"})[0], 503)
 
     def test_live_failure_skips_that_printer(self):
-        with mock.patch.object(server, "tool_camera_urls", side_effect=KeyError("boom")):
+        with mock.patch.object(printers, "tool_camera_urls", side_effect=KeyError("boom")):
             code, data = self.js("/ha/snapshot")
         self.assertEqual((code, data["live"]), (200, {}))
 

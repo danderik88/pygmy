@@ -14,14 +14,16 @@ class SpaghettiInDocker(unittest.TestCase):
         self.assertIn("host.docker.internal:host-gateway", compose)
 
     def test_server_uses_the_explicit_frame_base(self):
-        server = (ROOT / "src" / "pygmy" / "server.py").read_text()
-        self.assertIn('obico_frame_base=env.get("PYGMY_OBICO_FRAME_BASE") or', server)
+        runtime = (ROOT / "src" / "pygmy" / "core" / "runtime.py").read_text()
+        self.assertIn('obico_frame_base=env.get("PYGMY_OBICO_FRAME_BASE") or', runtime)
 
     def test_the_app_says_when_the_detector_is_not_running(self):
-        server = (ROOT / "src" / "pygmy" / "server.py").read_text()
+        runtime = (ROOT / "src" / "pygmy" / "core" / "runtime.py").read_text()
+        status = (ROOT / "src" / "pygmy" / "tools" / "status.py").read_text()
         app = (ROOT / "src" / "pygmy" / "app.html").read_text()
-        self.assertIn('result["spaghetti_engine"] = SPAGHETTI_RUNNING', server)
-        self.assertIn("spaghetti detection is NOT running", server)
+        self.assertIn('result["spaghetti_engine"] = app.spaghetti_running', status)
+        self.assertIn("app.spaghetti_running = True", runtime)
+        self.assertIn("spaghetti detection is NOT running", runtime)
         self.assertIn("extra.spaghetti_engine === false", app)
         self.assertIn("Spaghetti detection is not running on this server", app)
 

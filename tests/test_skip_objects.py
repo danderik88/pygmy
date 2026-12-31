@@ -15,6 +15,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 import test_filament_newprint as base  # noqa: E402
+from tools import files, options  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\nfake-plate"
 GCODE_BODY = b"G1 X1 Y1 ; the-gcode-body-marker\n" * 2000
@@ -299,7 +300,7 @@ class Objects(unittest.TestCase):
         link.raw, link.lock = {"print_stats": {"filename": "cube.gcode"}}, mock.MagicMock()
         link.thumbnail.return_value = thumb
         link.print_objects.return_value = status
-        return mock.patch.object(server, "link_of", return_value=link), link
+        return mock.patch.dict(server.LINKS, {"a1": link}), link
 
     def test_klipper_objects(self):
         status = {"objects": [{"name": "A_ID_0", "center": [50, 50], "polygon": [[40, 40], [60, 40], [60, 62], [40, 62]]},
@@ -391,7 +392,7 @@ class SkipObjects(unittest.TestCase):
     def test_confirm_refuses_when_recheck_cannot_read(self):
         self.three()
         token = self.prepare(objects=["95"])["confirm_token"]
-        with mock.patch.object(server, "read_objects", return_value=([], None, "busy")):
+        with mock.patch.object(options, "read_objects", return_value=([], None, "busy")):
             with self.assertRaises(server.ToolError) as ctx:
                 self.confirm(token)
         self.assertEqual(str(ctx.exception), "Could not re-check the objects on a1, try again")
@@ -425,7 +426,7 @@ class SkipObjects(unittest.TestCase):
 
     def test_bambu_unknown_list_allowed_but_noted(self):
         self.enterContext(mock.patch.object(server.ftps, "read_until", side_effect=server.ftps.FtpError("down")))  # fail fast
-        self.enterContext(mock.patch.object(server, "FTPS_WAIT", 0.01))
+        self.enterContext(mock.patch.object(files, "FTPS_WAIT", 0.01))
         self.enterContext(mock.patch.object(server.ftps, "list_files", side_effect=server.ftps.FtpError("down")))
         out = self.prepare(objects=["5"])
         self.assertIn("Pygmy could not check these ids", out["summary"])

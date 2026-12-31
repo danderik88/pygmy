@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 from pygmy import server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from tools import camera  # noqa: E402
 from printer_link import PrinterLink, to_snapshot  # noqa: E402
 
 
@@ -17,14 +18,14 @@ class AppAxesTest(unittest.TestCase):
         server.APP_CALL.on = False
 
     def test_app_call_skips_plate_photo(self):
-        with mock.patch.object(server, "plate_shot") as shot:
+        with mock.patch.object(camera, "plate_shot") as shot:
             server.APP_CALL.on = True
             self.assertEqual(server.shot_parts(1), ([], {}))
             shot.assert_not_called()
 
     def test_agent_call_keeps_plate_photo(self):
-        with mock.patch.object(server, "plate_shot", return_value=(b"jpg", {"photo_url": "u"})), \
-                mock.patch.object(server, "image_content", return_value={"type": "image"}):
+        with mock.patch.object(camera, "plate_shot", return_value=(b"jpg", {"photo_url": "u"})), \
+                mock.patch.object(camera, "image_content", return_value={"type": "image"}):
             server.APP_CALL.on = False
             self.assertEqual(server.shot_parts(1), ([{"type": "image"}], {"photo_url": "u"}))
 

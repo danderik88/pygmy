@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from unittest import mock
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src", "pygmy"))
-
-import server  # noqa: E402
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from testkit import installed, make_app, server  # noqa: E402
+from tools import filament  # noqa: E402
 
 PRESET = {"filament_id": "P3a454c4", "name": "My ABS @Bambu Lab H2D 0.4 nozzle", "from": "User", "inherits": "Bambu ABS @base",
           "filament_type": ["ABS"], "filament_vendor": ["Generic"],
@@ -22,6 +22,7 @@ class StudioPresets(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"STATE_DIRECTORY": self.tmp.name})
         env.start()
         self.addCleanup(env.stop)
+        self.enterContext(installed(make_app()))
 
     def test_added_presets_name_the_slots(self):
         got = json.loads(server.tool_studio_presets({"files": [json.dumps(PRESET), "{}", "not json"]})[-1]["text"])
@@ -29,7 +30,7 @@ class StudioPresets(unittest.TestCase):
         entry = server.studio_entries()[0]
         self.assertEqual((entry["name"], entry["type"], entry["min"], entry["max"]), ("My ABS", "ABS", 240, 270))
         slots = [{"slot": "HT1", "name": None, "profile_id": "P3a454c4"}, {"slot": "A1", "name": "PLA Basic", "profile_id": "GFA00"}]
-        with mock.patch.object(server, "user_spool_entries", lambda alias: []):
+        with mock.patch.object(filament, "user_spool_entries", lambda alias: []):
             server.name_slots("h2d", slots)
         self.assertEqual([s["name"] for s in slots], ["My ABS", "PLA Basic"])
 

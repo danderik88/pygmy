@@ -1,4 +1,5 @@
 """Run with: python3 -m unittest discover -s tests"""
+import time
 import json
 import os
 import sys
@@ -7,8 +8,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from core import commands  # noqa: E402
+from tools import camera, status  # noqa: E402
 
 SERIAL = "03919A000000000"
 TRAY = {"id": 254, "tray_color": "EEAECDFF", "tray_type": "PLA", "tray_info_idx": "GFA01", "tag_uid": SERIAL}
@@ -43,10 +46,9 @@ class Printer:
         return True
 
     def info(self):
-        with mock.patch.object(server, "link_of", lambda alias: self), \
-                mock.patch.object(server, "load_profile", lambda alias: {"model": "A1", "slicer_model": "Bambu Lab A1"}), \
-                mock.patch.object(server, "DB", None), mock.patch.object(server.time, "sleep", lambda s: None), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1, "mini": 2}, "control": True}):
+        with mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "A1", "slicer_model": "Bambu Lab A1"}), \
+                mock.patch.object(time, "sleep", lambda s: None), \
+                installed(make_app(db=None, links={"a1": self}, cfg={"printers": {"a1": 1, "mini": 2}, "control": True})):
             return json.loads(server.tool_printer_info({"printer": "a1"})[0]["text"])
 
 
@@ -91,11 +93,11 @@ class PrinterInfoTest(unittest.TestCase):
 
 class PlateTest(unittest.TestCase):
     def photo(self, printer):
-        def capture(pid):
+        def capture(app, pid):
             printer.light_during_photo = printer.status["chamber_light"]
             return b"jpeg"
-        with mock.patch.object(server, "link_of", lambda alias: printer), \
-                mock.patch.object(server, "capture_jpeg", capture), mock.patch.object(server.time, "sleep", lambda s: None), \
+        with mock.patch.dict(server.LINKS, {"a1": printer}), \
+                mock.patch.object(camera, "capture_jpeg", capture), mock.patch.object(time, "sleep", lambda s: None), \
                 mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True, "public_url": "http://pygmy.test"}):
             image, text = server.tool_plate_photo({"printer": "a1"})
         return image, json.loads(text["text"])
@@ -133,11 +135,12 @@ class TestedModelTest(unittest.TestCase):
     """Expert mode (Motion) is only unlocked on the models the user tested by hand."""
 
     def call(self, code, fn, **args):
-        with mock.patch.object(server, "model_code", lambda alias: code), \
-                mock.patch.object(server, "read_status", lambda alias: dict(STATUS)), \
-                mock.patch.object(server, "load_profile", lambda alias: {"model": "A1", "slicer_model": "Bambu Lab A1"}), \
-                mock.patch.object(server, "DB", None), mock.patch.object(server, "LINKS", {}), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True}):
+        store = {"a1": {"name": "A1", "model": code}} if code else {}  # "": not added in the app
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"STATE_DIRECTORY": tmp}), \
+                mock.patch.object(status, "read_status", lambda links, alias: dict(STATUS)), \
+                mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "A1", "slicer_model": "Bambu Lab A1"}), \
+                installed(make_app(db=None, cfg={"printers": {"a1": 1}, "control": True})):
+            (Path(tmp) / "printers.json").write_text(json.dumps(store))
             return fn({"printer": "a1", **args})
 
     def info(self, code):

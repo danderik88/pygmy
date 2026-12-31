@@ -18,6 +18,8 @@ from core.settings import ha_rows  # noqa: E402
 from pygmy import announce  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 import devices  # noqa: E402
+from ha import bridge as ha_bridge  # noqa: E402
+from tools import status  # noqa: E402
 
 
 def clean():
@@ -43,7 +45,7 @@ class PairRequestsTool(unittest.TestCase):
                 server.APP_CALL.on = False
         self.assertFalse(reply["result"]["isError"])
         self.assertEqual(json.loads(reply["result"]["content"][0]["text"]), [])
-        with installed(make_app(db=None, cfg={"printers": {"a1": 1}})), mock.patch.object(server, "status_of", return_value={}):
+        with installed(make_app(db=None, cfg={"printers": {"a1": 1}})), mock.patch.object(status, "status_of", return_value={}):
             self.assertNotIn("pair_requests", server.status_dict({"printer": "a1"}))
 
     def test_pending_names_the_device_it_replaces(self):
@@ -96,7 +98,7 @@ def reachable_refusals():
     import ast
     src = ROOT / "src" / "pygmy"
     split = [path for folder in ("core", "ha", "tools") for path in sorted((src / folder).glob("*.py"))]
-    modules = {"server", *(path.stem for path in split)}  # "server": ha/bridge.py calls back what has not moved yet
+    modules = {path.stem for path in split}
     funcs = {}  # name -> its definitions: server.py may keep a short wrapper with the name of the moved function
     for path in (src / "server.py", *split):
         for node in ast.parse(path.read_text()).body:
@@ -112,8 +114,8 @@ def reachable_refusals():
             # a plain name covers calls and functions passed as arguments or kept in tables (send callbacks)
             if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load):
                 todo.append(node.id)
-            elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in modules:
-                todo.append(node.attr)  # lookup.printer_id
+            elif isinstance(node, ast.Attribute) and getattr(node.value, "id", None) in modules:
+                todo.append(node.attr)  # lookup.printer_id, commands.execute
     texts, loose = {server.UNKNOWN}, []
     for name in sorted(seen):
         for node in (n for func in funcs[name] for n in ast.walk(func)):
@@ -140,7 +142,7 @@ class EnglishRefusals(unittest.TestCase):
         seen, texts, loose = reachable_refusals()
         self.assertIn("printer_id", seen)  # the closure follows helpers, not a hand-kept list
         self.assertIn("run_direct", seen)
-        self.assertIn("tool_ams_dry", seen)  # reached only through app.server
+        self.assertIn("tool_ams_dry", seen)  # reached only through ha_action
         self.assertGreater(len(texts), 30)
         self.assertIn("Unknown printer. Valid names: ", texts)  # raised in core/lookup.py: split modules are followed too
         self.assertEqual([site for site in loose if site not in NON_LITERAL_OK], [],
@@ -176,7 +178,7 @@ class EnglishRefusals(unittest.TestCase):
             return server.ha_action(alias, action, value, key)
         bridge = ha_mqtt.HaBridge(None, 1883, None, None, ["a1"], lambda a: {}, run)
         with installed(make_app(cfg={"printers": {"a1": 1}})), \
-                mock.patch.object(server, "set_light", side_effect=server.ToolError("Comando luce non partito")):
+                mock.patch.object(ha_bridge, "set_light", side_effect=server.ToolError("Comando luce non partito")):
             cases = [("pygmy/nope", "x"), ("pygmy/ams/zz/cmd/x", "x"), ("pygmy/a1/cmd/light", "ON")]
             for topic, payload in cases:
                 with self.subTest(topic=topic), mock.patch("sys.stderr"):

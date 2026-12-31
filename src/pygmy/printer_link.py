@@ -1,4 +1,4 @@
-"""One MQTT connection per printer, exposing the status fields server.py reads."""
+"""One MQTT connection per printer, exposing the status fields tools/status.py reads."""
 import hashlib
 import json
 import re
@@ -446,7 +446,7 @@ class PrinterLink:
         self._stop = False
         self._connected = None
         self.created = self.clock()  # the first report takes a few seconds: no "no data" line before STALE_S
-        self.drops = 0  # Times the link went from connected to disconnected; server.py resets the axes on change.
+        self.drops = 0  # Times the link went from connected to disconnected; tools/motion.py resets the axes on change.
         self.sequence = 0
         self.ams_serials = {}  # AMS unit id (int) -> {"serial": str|None, "model": str}
         self.start_reply = None

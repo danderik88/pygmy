@@ -3,8 +3,9 @@ import sys
 import unittest
 from unittest import mock
 
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from tools import camera  # noqa: E402
 
 
 class LightForPhoto(unittest.TestCase):
@@ -18,11 +19,10 @@ class LightForPhoto(unittest.TestCase):
             last = next(seq, last)
             return last
 
-        with mock.patch.object(server, "read_status", side_effect=status), \
-                mock.patch.object(server, "alias_of", return_value="p"), \
-                mock.patch.object(server, "set_light", side_effect=lambda pid, on: calls.append(on)), \
-                mock.patch.object(server, "CFG", {"control": control}), \
-                mock.patch.object(server.time, "sleep"):
+        with installed(make_app(cfg={"printers": {"p": "pid"}, "control": control})), \
+                mock.patch.object(camera, "read_status", side_effect=lambda links, alias: status(alias)), \
+                mock.patch.object(camera, "set_light", side_effect=lambda app, pid, on: calls.append(on)), \
+                mock.patch.object(camera.time, "sleep"):
             result, lit = server.with_light("pid", lambda: "jpeg")
         return result, lit, calls
 

@@ -7,9 +7,10 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools" / "slicer"))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import slicerd  # noqa: E402
-from pygmy import server  # noqa: E402
+from testkit import installed, make_app, server  # noqa: E402
+from tools import orca  # noqa: E402
 
 
 class FakeProc:
@@ -120,9 +121,7 @@ class CloudTool(unittest.TestCase):
         env = mock.patch.dict(os.environ, {"STATE_DIRECTORY": self.tmp.name})
         env.start()
         self.addCleanup(env.stop)
-        digest = mock.patch.dict(server._ORCA_CLOUD_DIGEST, clear=True)
-        digest.start()
-        self.addCleanup(digest.stop)
+        self.app = self.enterContext(installed(make_app()))
 
     def test_status_without_sign_in(self):
         with mock.patch.object(server.slicer, "orca_status", lambda: {"logged_in": False, "login_open": False}):
@@ -141,7 +140,7 @@ class CloudTool(unittest.TestCase):
                                                           "processes": {"0.20mm": {}, "0.12mm": {}}}))
         calls = []
         with mock.patch.object(server.slicer, "orca_status", lambda: {"logged_in": True}), \
-                mock.patch.object(server, "orca_cloud_sync", lambda: calls.append(1)):
+                mock.patch.object(orca, "orca_cloud_sync", lambda app: calls.append(1)):
             got = json.loads(server.tool_orca_cloud({})[-1]["text"])
         self.assertEqual(calls, [1])
         self.assertEqual((got["filaments"], got["processes"]), (1, 2))
@@ -171,7 +170,7 @@ class CloudTool(unittest.TestCase):
             server.tool_orca_cloud({"action": "logout"})
         self.assertEqual(calls, ["logout"])
         self.assertFalse(server.cloud_bundle_path().exists())
-        self.assertEqual(server._ORCA_CLOUD_DIGEST, {})
+        self.assertEqual(self.app.orca_cloud_digest, {})
 
     def test_pasted_address_goes_to_the_slicer(self):
         calls = []

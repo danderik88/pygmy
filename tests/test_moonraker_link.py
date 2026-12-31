@@ -14,6 +14,7 @@ import moonraker_link as ml  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from pygmy import server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from tools import requests  # noqa: E402
 
 STATUS = {
     "print_stats": {"state": "printing", "filename": "cube.gcode", "print_duration": 600.0,
@@ -481,7 +482,7 @@ class MoonrakerLinkTest(unittest.TestCase):
 
     def test_klipper_filament_comes_from_the_ace_slot(self):
         raw = ml.to_snapshot(STATUS)
-        with mock.patch.object(server, "stored_spool", return_value={}):
+        with mock.patch.object(requests, "stored_spool", return_value={}):
             self.assertEqual(server.klipper_filaments("sv08", raw, ["A3"]), [{"filament_id": None, "filament_type": "PETG", "filament_name": None}])
             self.assertEqual(server.klipper_filaments("sv08", raw, [None]), [{"filament_id": None, "filament_type": "PLA", "filament_name": None}])
 

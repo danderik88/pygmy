@@ -13,8 +13,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "pygmy"))
 
 import onboard  # noqa: E402
 import printer_link  # noqa: E402
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from tools import status as status_tools  # noqa: E402
 
 PAGE = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read_text()
 
@@ -83,7 +84,7 @@ class ChamberModels(unittest.TestCase):
 class ChamberRule(unittest.TestCase):
     """Bambu: shown when the printer reports a real reading; known sensorless models never; Klipper: real objects only."""
     def setUp(self):
-        server.CHAMBER_SEEN.clear()
+        server.APP.chamber_seen.clear()
 
     def read(self, value, code, alias="x", klipper=False):
         return server.chamber_reading(alias, {"chamber_temp": value}, code, klipper)
@@ -121,13 +122,11 @@ class FakeLink:
 
 class ChamberStatus(unittest.TestCase):
     def setUp(self):
-        server.CHAMBER_SEEN.clear()
+        server.APP.chamber_seen.clear()
 
     def status(self, snap, code=""):
-        with mock.patch.object(server, "link_of", lambda alias: FakeLink(snap)), \
-                mock.patch.object(server, "model_code", lambda alias: code), \
-                mock.patch.object(server, "DB", None), \
-                mock.patch.dict(server.CFG, {"printers": {"h2s": 1}, "control": True}):
+        app = make_app(db=None, links={"h2s": FakeLink(snap)}, cfg={"printers": {"h2s": 1}, "tokens": {}, "control": True})
+        with installed(app), mock.patch.object(status_tools, "model_code", lambda alias: code):
             return server.status_dict({"printer": "h2s"})
 
     def test_unknown_bambu_model_with_a_real_reading(self):
@@ -144,7 +143,7 @@ class ChamberStatus(unittest.TestCase):
 
 class ChamberTemperatureCheck(unittest.TestCase):
     def check(self, snap, target):
-        with mock.patch.object(server, "link_of", lambda alias: FakeLink(snap)):
+        with installed(make_app(links={"h2s": FakeLink(snap)})):
             return server.check_temperature("h2s", "chamber", target)
 
     def test_no_heater_says_why(self):

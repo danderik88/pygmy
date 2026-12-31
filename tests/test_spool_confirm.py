@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from pygmy import server  # noqa: E402
 import test_pygmy_print_start as base  # noqa: E402  (module import: its own tests are not collected again here)
 from test_pygmy_print_start import make_3mf, payload  # noqa: E402
+from tools import files  # noqa: E402
 
 PNG = b"\x89PNG\r\n\x1a\nfake-plate"
 
@@ -34,8 +35,7 @@ def tray(i, material, color):
 class SpoolConfirmTest(base.PrintStartTest):
     def setUp(self):
         super().setUp()
-        server.PRINTER_FILES.clear()
-        spawn = mock.patch.object(server, "PF_SPAWN", lambda fn: None)
+        spawn = mock.patch.object(files, "PF_SPAWN", lambda fn: None)
         spawn.start()
         self.addCleanup(spawn.stop)
 
@@ -176,7 +176,7 @@ class SpoolConfirmTest(base.PrintStartTest):
         link.thumbnail.return_value = PNG
         server.PRINTER_FILES["a1"] = {"files": [{"name": "cubo.gcode", "path": "cubo.gcode", "when": 1, "result": "ok",
                                                  "on_printer": True}], "error": None, "at": 9e18, "gen": 0, "running": False}
-        with mock.patch.object(server, "link_of", return_value=link):
+        with mock.patch.dict(self.app.links, a1=link):
             sheet = payload(server.tool_prepare_reprint({"printer": "a1", "name": "cubo.gcode"}))
         self.assertEqual(base64.b64decode(sheet["thumb"]), PNG)
         self.assertTrue(sheet["fixed"])

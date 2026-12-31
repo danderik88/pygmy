@@ -1,0 +1,1322 @@
+[
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "Shop P1S",
+   "access_code": " Code1234 ",
+   "serial": "FAKEP1S",
+   "enclosure": true
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printer\": \"shopp1s\", \"model_name\": \"P1S\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s"
+  },
+  "fingerprints": [
+   "shopp1s"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "Video",
+   "access_code": "Code1234",
+   "serial": "FAKEP2S"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printer\": \"video\", \"model_name\": \"P2S\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video"
+  },
+  "fingerprints": [
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "By IP",
+   "access_code": "Code1234",
+   "ip": "192.0.2.23"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printer\": \"byip\", \"model_name\": \"A1 mini\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "Other name",
+   "access_code": "Code1234",
+   "serial": "FAKEP1S"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"This printer is already added\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "X1",
+   "access_code": "Code1234",
+   "serial": "FAKEX1"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"X1 Carbon is not supported yet\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "Wrong",
+   "access_code": "Wrong999",
+   "ip": "192.0.2.99"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"Wrong access code: check it on the printer screen\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "name": "Short",
+   "access_code": "Code123",
+   "ip": "192.0.2.99"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"access code: 8 characters\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "kind": "klipper",
+   "name": "SV08",
+   "ip": "192.0.2.60",
+   "model": "KLIPPER-SV08",
+   "port": "7125",
+   "api_key": "moonkey-abcdef"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printer\": \"sv08\", \"model_name\": \"Sovol SV08\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "kind": "klipper",
+   "name": "Generic",
+   "ip": "192.0.2.61",
+   "port": 80,
+   "model": "KLIPPER-GENERIC",
+   "label": "Ender 3, modded"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printer\": \"generic\", \"model_name\": \"Ender 3, modded\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "add_printer",
+  "args": {
+   "kind": "klipper",
+   "name": "Locked",
+   "ip": "192.0.2.62",
+   "port": 81,
+   "model": "KLIPPER-SV08",
+   "api_key": "moonkey-abcdef"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"Moonraker asks for an API key: enter it under Advanced\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "identify_printer",
+  "args": {
+   "ip": "192.0.2.20"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"kind\": \"bambu\", \"ip\": \"192.0.2.20\", \"name\": \"\", \"model_name\": \"Bambu Lab printer\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "discover_printers",
+  "args": {},
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printers\": [{\"ip\": \"192.0.2.20\", \"serial\": \"FAKEP1S\", \"model\": \"C12\", \"name\": \"Shop\", \"brand\": \"Bambu Lab\", \"model_name\": \"P1S\", \"supported\": true, \"managed\": true}, {\"ip\": \"192.0.2.21\", \"serial\": \"FAKEP2S\", \"model\": \"N7\", \"name\": \"Video\", \"brand\": \"Bambu Lab\", \"model_name\": \"P2S\", \"supported\": true, \"managed\": true}, {\"ip\": \"192.0.2.22\", \"serial\": \"FAKEX1\", \"model\": \"BL-P001\", \"name\": \"Unsupported\", \"brand\": \"Bambu Lab\", \"model_name\": \"X1 Carbon\", \"supported\": false, \"managed\": false}], \"klipper_models\": [{\"code\": \"KLIPPER-SV08\", \"name\": \"Sovol SV08\"}, {\"code\": \"KLIPPER-IR3V2\", \"name\": \"IdeaFormer IR3 V2\"}, {\"code\": \"KLIPPER-GENERIC\", \"name\": \"Other Klipper printer\"}]}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Code1234"
+   ],
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "set_access_code",
+  "args": {
+   "printer": "shopp1s",
+   "access_code": "Next5678"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"ok\": true}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "set_access_code",
+  "args": {
+   "printer": "video",
+   "access_code": "Wrong999"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"Wrong access code: check it on the printer screen\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "set_access_code",
+  "args": {
+   "printer": "sv08",
+   "access_code": "Next5678"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"Klipper printers have no access code\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "set_access_code",
+  "args": {
+   "printer": "nobody",
+   "access_code": "Next5678"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"solo le stampanti aggiunte dall'app si gestiscono da qui\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Generic\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  },\n  \"label\": \"Ender 3, modded\"\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "rename_printer",
+  "args": {
+   "printer": "generic",
+   "name": "Ender",
+   "label": ""
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"ok\": true}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "rename_printer",
+  "args": {
+   "printer": "video",
+   "name": "Video è"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"ok\": true}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "list_printers",
+  "args": {},
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printers\": [\"byip\", \"generic\", \"shopp1s\", \"sv08\", \"video\"], \"names\": {\"shopp1s\": \"Shop P1S\", \"video\": \"Video è\", \"byip\": \"By IP\", \"sv08\": \"SV08\", \"generic\": \"Ender\"}, \"models\": {\"shopp1s\": \"P1S\", \"video\": \"P2S\", \"byip\": \"A1 mini\", \"sv08\": \"Sovol SV08\", \"generic\": \"Other Klipper printer\"}, \"custom\": [\"generic\"], \"klipper\": [\"generic\", \"sv08\"], \"public_url\": \"\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "camera_urls",
+  "args": {
+   "printer": "video"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"rtsp\": null, \"kind\": \"rtsp\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"byip\": {\n  \"host\": \"192.0.2.23\",\n  \"serial\": \"030FAKEMINI\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"By IP\",\n  \"model\": \"N1\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "byip": [
+    "PrinterLink",
+    "192.0.2.23",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "byip": "app:byip",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "byip",
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "remove_printer",
+  "args": {
+   "printer": "byip"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"ok\": true}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "remove_printer",
+  "args": {
+   "printer": "byip"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"errore\": \"solo le stampanti aggiunte dall'app si gestiscono da qui\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"sv08\": {\n  \"host\": \"192.0.2.60\",\n  \"port\": 7125,\n  \"api_key\": \"moonkey-abcdef\",\n  \"name\": \"SV08\",\n  \"model\": \"KLIPPER-SV08\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  }\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "sv08": [
+    "MoonrakerLink",
+    "192.0.2.60",
+    "moonkey-abcdef"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "sv08": "app:sv08",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "remove_printer",
+  "args": {
+   "printer": "sv08"
+  },
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"ok\": true}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "shopp1s",
+   "video"
+  ]
+ },
+ {
+  "tool": "list_printers",
+  "args": {},
+  "reply": {
+   "jsonrpc": "2.0",
+   "id": 1,
+   "result": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"printers\": [\"generic\", \"shopp1s\", \"video\"], \"names\": {\"shopp1s\": \"Shop P1S\", \"video\": \"Video è\", \"generic\": \"Ender\"}, \"models\": {\"shopp1s\": \"P1S\", \"video\": \"P2S\", \"generic\": \"Other Klipper printer\"}, \"custom\": [\"generic\"], \"klipper\": [\"generic\"], \"public_url\": \"\"}"
+     }
+    ],
+    "isError": false
+   }
+  },
+  "printers.json": "{\n \"shopp1s\": {\n  \"host\": \"192.0.2.20\",\n  \"serial\": \"FAKEP1S\",\n  \"access_code\": \"Next5678\",\n  \"name\": \"Shop P1S\",\n  \"model\": \"C12\",\n  \"enclosure\": true\n },\n \"video\": {\n  \"host\": \"192.0.2.21\",\n  \"serial\": \"FAKEP2S\",\n  \"access_code\": \"Code1234\",\n  \"name\": \"Video \\u00e8\",\n  \"model\": \"N7\",\n  \"enclosure\": false\n },\n \"generic\": {\n  \"host\": \"192.0.2.61\",\n  \"port\": 80,\n  \"api_key\": \"\",\n  \"name\": \"Ender\",\n  \"model\": \"KLIPPER-GENERIC\",\n  \"limits\": {\n   \"nozzle_max_c\": 300.0,\n   \"bed_max_c\": 110.0\n  },\n  \"machine\": {\n   \"printable_height\": \"230\"\n  }\n }\n}",
+  "mode": "0o600",
+  "links": {
+   "video": [
+    "PrinterLink",
+    "192.0.2.21",
+    "Code1234"
+   ],
+   "generic": [
+    "MoonrakerLink",
+    "192.0.2.61",
+    ""
+   ],
+   "shopp1s": [
+    "PrinterLink",
+    "192.0.2.20",
+    "Next5678"
+   ]
+  },
+  "printers": {
+   "shopp1s": "app:shopp1s",
+   "video": "app:video",
+   "generic": "app:generic"
+  },
+  "fingerprints": [
+   "shopp1s",
+   "video"
+  ]
+ }
+]

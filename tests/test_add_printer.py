@@ -8,10 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "pygmy"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
 import onboard  # noqa: E402
 import printer_link  # noqa: E402
-import server  # noqa: E402
+from tools import orca  # noqa: E402
+from tools import status as status_tools  # noqa: E402
 
 REAL_SCAN = onboard.scan_moonraker  # setUp patches it: no test scans the real LAN
 
@@ -36,12 +38,8 @@ class AddPrinter(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.env = mock.patch.dict(os.environ, {"STATE_DIRECTORY": self.tmp.name})
         self.env.start()
-        server.LINKS.clear()
-        server.open_db(":memory:")
-        server.CFG.clear()
-        server.CFG.update(printers={"a1": 1}, control=True)
         a1 = printer_link.PrinterLink("a1", "192.168.0.10", "A1SERIAL", "11111111", self.tmp.name)
-        server.LINKS["a1"] = a1
+        self.enterContext(installed(make_app(cfg={"printers": {"a1": 1}, "control": True}, links={"a1": a1})))
         self.patches = [mock.patch.object(printer_link.PrinterLink, "start", lambda s: None),
                         mock.patch.object(printer_link.PrinterLink, "stop", lambda s: None),
                         mock.patch.object(onboard, "heard", lambda clock=None: list(HEARD)),
@@ -54,8 +52,6 @@ class AddPrinter(unittest.TestCase):
 
     def tearDown(self):
         mock.patch.stopall()
-        server.LINKS.clear()
-        server.APP_CALL.on = False
         self.tmp.cleanup()
 
     def store(self):
@@ -228,8 +224,6 @@ class AddPrinter(unittest.TestCase):
         job = printer_link.project_file("x.gcode.3mf", (2,))["print"]
         self.assertEqual((job["use_ams"], job["ams_mapping"], job["ams_mapping2"]),
                          (True, [2], [{"ams_id": 0, "slot_id": 2}]))
-        status = server.status_dict.__wrapped__ if hasattr(server.status_dict, "__wrapped__") else None
-        self.assertIsNone(status)  # status_dict reads a live link; the AMS list itself is covered in test_onboard
 
     def test_two_app_printers_have_distinct_ids(self):
         call("add_printer", name="Alpha", access_code=CODE, serial="ALPHASERIAL")
@@ -416,7 +410,7 @@ class Klipper(AddPrinter):
                                                          "compatible_printers": ["E3K 0.4 nozzle"]}))
             z.writestr("filament/a.json", json.dumps({"name": "My PLA base", "inherits": "Generic PLA @System", "filament_flow_ratio": ["0.95"]}))
             z.writestr("filament/b.json", json.dumps({"name": "PolyTerra PLA @E3K", "inherits": "My PLA base"}))
-        with mock.patch.object(server, "cfg_nozzle", lambda printer: 0.6):
+        with mock.patch.object(orca, "cfg_nozzle", lambda printer: 0.6):
             got, err = call("orca_profiles", printer="sv08", bundle_b64=base64.b64encode(buf.getvalue()).decode())
         self.assertIsNone(err)
         self.assertEqual(got["machine"], "E3K 0.6 nozzle")
@@ -446,7 +440,7 @@ class Klipper(AddPrinter):
             z.writestr("printer/b.json", json.dumps({"name": "Kiron 0.6 nozzle", "inherits": "MyKlipper 0.6 nozzle",
                                                      "nozzle_diameter": ["0.6"]}))
         blob = base64.b64encode(buf.getvalue()).decode()
-        with mock.patch.object(server, "cfg_nozzle", lambda printer: 0.6):  # the server's own pick would be Kiron
+        with mock.patch.object(orca, "cfg_nozzle", lambda printer: 0.6):  # the server's own pick would be Kiron
             got, err = call("orca_profiles", printer="sv08", bundle_b64=blob, machine="E3K 0.4 nozzle")
         self.assertIsNone(err)
         self.assertEqual(got["machine"], "E3K 0.4 nozzle")
@@ -466,7 +460,7 @@ class Klipper(AddPrinter):
                                                          "nozzle_diameter": ["0.4"]}))
                 for name in filaments:
                     z.writestr(f"filament/{name}.json", json.dumps({"name": name, "filament_type": "PLA"}))
-            with mock.patch.object(server, "cfg_nozzle", lambda printer: 0.4):
+            with mock.patch.object(orca, "cfg_nozzle", lambda printer: 0.4):
                 return call("orca_profiles", printer="sv08", bundle_b64=base64.b64encode(buf.getvalue()).decode())[0]
 
         upload("My PLA", "Other PLA")
@@ -502,10 +496,10 @@ class Klipper(AddPrinter):
                          "filament_motion_sensor btt_motion_sensor": {"enabled": False, "filament_detected": False}})
         sent = []
         with mock.patch.object(moonraker_link.MoonrakerLink, "gcode", lambda s, text: sent.append(text) or True), \
-                mock.patch.object(server, "read_status", lambda p: link.raw, create=True):
+                mock.patch.object(status_tools, "read_status", lambda links, p: link.raw):
             got, err = call("status", printer="sv08")
-            if err is None:
-                self.assertEqual((got["options"]["filament_sensor:btt_switch_sensor"], got["filament_sensors"]["btt_motion_sensor"]), (True, False))
+            self.assertIsNone(err)
+            self.assertEqual((got["options"]["filament_sensor:btt_switch_sensor"], got["filament_sensors"]["btt_motion_sensor"]), (True, False))
             got, err = call("set_print_option", printer="sv08", option="filament_sensor:btt_motion_sensor", enabled=True)
             self.assertIsNone(err)
             self.assertEqual(sent, ["SET_FILAMENT_SENSOR SENSOR=btt_motion_sensor ENABLE=1"])

@@ -2,12 +2,10 @@
 import sys
 import unittest
 from pathlib import Path
-from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "src"))
-sys.path.insert(0, str(ROOT / "src" / "pygmy"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(ROOT / "tests"))
+from testkit import installed, make_app, server  # noqa: E402
 from moonraker_link import MoonrakerLink  # noqa: E402
 from printer_link import to_snapshot  # noqa: E402
 from ha import mqtt as ha_mqtt  # noqa: E402
@@ -59,15 +57,13 @@ class PerLightCommand(unittest.TestCase):
 
     def test_valid_light_is_routed(self):
         link = self.link()
-        with mock.patch.object(server, "link_of", return_value=link), \
-                mock.patch.object(server, "alias_of", return_value="k"):
+        with installed(make_app(cfg={"printers": {"k": 1}}, links={"k": link})):
             server.set_light(1, True, "output_pin caselight")
         self.assertEqual(link.sent, [("light", {"on": True, "light": "output_pin caselight"})])
 
     def test_unknown_light_is_refused_before_sending(self):
         link = self.link()
-        with mock.patch.object(server, "link_of", return_value=link), \
-                mock.patch.object(server, "alias_of", return_value="k"):
+        with installed(make_app(cfg={"printers": {"k": 1}}, links={"k": link})):
             with self.assertRaises(server.ToolError) as err:
                 server.set_light(1, True, "output_pin beeper")
         self.assertIn("output_pin beeper", str(err.exception))

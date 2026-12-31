@@ -4,8 +4,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
-from pygmy import server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from core import commands  # noqa: E402
+from tools import status  # noqa: E402
 
 
 class LateStop(unittest.TestCase):
@@ -19,9 +21,9 @@ class LateStop(unittest.TestCase):
         self.db = db
         self.state ={"connected": True, "state": "FAILED"}
         self.link = mock.Mock(spec=server.MoonrakerLink)
-        for p in (mock.patch.object(server, "DB", db), mock.patch.object(server, "read_status", lambda a: self.state),
-                  mock.patch.object(server, "printer_id", lambda a: a["printer"]),
-                  mock.patch.object(server, "link_of", lambda a: self.link)):
+        self.enterContext(installed(make_app(db=db, cfg={"printers": {"e3k": "x"}, "tokens": {}, "control": True})))
+        for p in (mock.patch.object(commands, "read_status", lambda links, a: self.state),
+                  mock.patch.object(commands, "link_of", lambda links, a: self.link)):
             p.start()
             self.addCleanup(p.stop)
 
@@ -59,13 +61,14 @@ class LateStop(unittest.TestCase):
 
     def test_the_screen_does_not_call_the_printer_busy_for_a_stop_that_settled(self):
         self.lock("stop")
-        with mock.patch.object(server, "blocked_reason", lambda c, raw: None), \
-                mock.patch.object(server, "load_profile", lambda a: {}), \
-                mock.patch.object(server, "printer_filaments", lambda a, r: []), \
-                mock.patch.object(server, "app_names_models", lambda: ({}, {})), \
-                mock.patch.object(server, "flow_cali_shown", lambda a, r: False), \
-                mock.patch.object(server, "profile_of", lambda a: None), \
-                mock.patch.dict(server.CFG, {"printers": {"e3k": "x"}}):
+        with mock.patch.object(commands, "blocked_reason", lambda c, raw: None), \
+                mock.patch.object(commands, "load_profile", lambda app, a: {}), \
+                mock.patch.object(status, "printer_filaments", lambda app, a, r: []), \
+                mock.patch.object(status, "app_names_models", lambda app: ({}, {})), \
+                mock.patch.object(status, "flow_cali_shown", lambda app, a, r: False), \
+                mock.patch.object(status, "profile_of", lambda app, a: None):
+            server.LINKS["e3k"] = self.link
+            self.link.snapshot.side_effect = lambda: dict(self.state)
             info = server.tool_printer_info({"printer": "e3k"})
         self.assertIn('"free": true', info[0]["text"])
         self.assertFalse(self.locked())

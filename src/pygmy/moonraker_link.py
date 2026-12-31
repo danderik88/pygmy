@@ -1,6 +1,6 @@
 """Klipper printers through Moonraker's HTTP API, behind the same surface as PrinterLink.
 
-server.py only needs: start/stop, snapshot(), command(), gcode(), start_print(), and the attributes
+The rest of Pygmy only needs: start/stop, snapshot(), command(), gcode(), start_print(), and the attributes
 alias/host/serial/online/raw/drops/error. A snapshot has the same keys and the same `state` words
 (IDLE, RUNNING, PAUSE, FINISH, FAILED, PREPARE) as the Bambu one, so status, notifications and the
 queue work unchanged. Bambu-only keys (AMS, HMS, xcam...) are simply absent or empty.

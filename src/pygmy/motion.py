@@ -1,4 +1,4 @@
-"""Motion math for Home and Move: the per-model envelopes, the planned move (pure). Sending commands stays in server.py."""
+"""Motion math for Home and Move: the per-model envelopes, the planned move (pure). Sending them is in tools/motion.py."""
 import math
 
 from errors import ToolError

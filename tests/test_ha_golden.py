@@ -11,6 +11,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import FakeClock, installed, make_app, server  # noqa: E402
+from ha import bridge as ha_bridge  # noqa: E402
 
 GOLDEN = Path(__file__).resolve().parent / "data" / "ha_golden.json"
 NAMES = {"a1": "Bench A1", "p1s": "Shop P1S", "sv08": "Klipper", "hidden": "Not shared"}
@@ -64,8 +65,8 @@ def dump():
     with app.db:
         app.db.executemany("INSERT INTO settings VALUES (?, ?, ?)", rows)
     with mock.patch.dict("os.environ", env, clear=True), installed(app), mock.patch("threading.Thread"), mock.patch("sys.stderr"), \
-            mock.patch.object(server, "status_dict", lambda args: dict(STATUS[args["printer"]])), \
-            mock.patch.object(server, "pygmy_lists", lambda alias: {}):
+            mock.patch.object(ha_bridge, "status_dict", lambda app, args: dict(STATUS[args["printer"]])), \
+            mock.patch.object(ha_bridge, "pygmy_lists", lambda app, alias: {}):
         server.start_ha()
         bridge = app.ha
         bridge.epoch = "e" * 16

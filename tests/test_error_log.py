@@ -23,7 +23,7 @@ def log():
 class ErrorLog(unittest.TestCase):
     def setUp(self):
         server.open_db(":memory:")
-        server.ERROR_CODE_WRITES.clear()
+        server.APP.error_code_writes.clear()
 
     def test_unknown_code_is_kept_once_per_minute(self):
         seen(0x0500C010)

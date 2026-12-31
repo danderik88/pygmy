@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 import test_filament_newprint as base  # noqa: E402
 from test_filament_newprint import make_3mf  # noqa: E402
+from tools import files  # noqa: E402
 
 NOW = time.time()
 
@@ -29,7 +30,7 @@ class PrinterFiles(unittest.TestCase):
         base.FilamentNewPrint.setUp(self)
         server.PRINTER_FILES.clear()
         self.queue = []  # background reads wait here until a test runs them
-        patcher = mock.patch.object(server, "PF_SPAWN", lambda fn: self.queue.append(fn))
+        patcher = mock.patch.object(files, "PF_SPAWN", lambda fn: self.queue.append(fn))
         patcher.start()
         self.addCleanup(patcher.stop)
         self.link.host, self.link.access_code, self.link.fingerprint_dir = "192.0.2.5", "12345678", self.tmp.name
@@ -169,7 +170,7 @@ class PrinterFiles(unittest.TestCase):
         hung = self.queue.pop()
         self.files()
         self.assertEqual(self.queue, [])  # still reading: no second read yet
-        server.PRINTER_FILES["a1"]["started"] -= server.PF_DEAD + 1
+        server.PRINTER_FILES["a1"]["started"] -= files.PF_DEAD + 1
         self.files()
         self.assertEqual(len(self.queue), 1)  # the dead read no longer blocks a new one
         self.run_reads()
@@ -180,7 +181,7 @@ class PrinterFiles(unittest.TestCase):
 
     def test_unexpected_error_shows_only_its_class(self):
         self.listing = ValueError("secret detail")
-        with mock.patch.object(server.traceback, "print_exc") as log:
+        with mock.patch.object(files.traceback, "print_exc") as log:
             out = self.settled()
         self.assertEqual(out["note"], "Could not read the files on a1: unexpected error (ValueError)")
         log.assert_called_once()
@@ -190,7 +191,7 @@ class PrinterFiles(unittest.TestCase):
 
         def broken(fn):
             raise RuntimeError("can't start new thread")
-        with mock.patch.object(server, "PF_SPAWN", broken), mock.patch.object(server.traceback, "print_exc"):
+        with mock.patch.object(files, "PF_SPAWN", broken), mock.patch.object(files.traceback, "print_exc"):
             out = self.files()
         self.assertEqual(out["note"], "Could not read the files on a1: could not start a background read")
         self.assertEqual([f["name"] for f in out["files"]], ["cube.gcode.3mf"])
@@ -220,7 +221,7 @@ class PrinterFiles(unittest.TestCase):
         self.assertEqual(len(out["files"]), 2)
 
     def test_note_uses_the_display_name(self):
-        with mock.patch.object(server, "app_names_models", lambda: ({"a1": "Bravo"}, {})):
+        with mock.patch.object(files, "app_names_models", lambda app: ({"a1": "Bravo"}, {})):
             self.assertEqual(self.files()["note"], "Reading the files on Bravo…")
 
     def test_files_unknown_printer_says_why(self):

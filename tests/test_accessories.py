@@ -2,6 +2,7 @@
 import json
 import os
 import sys
+import tempfile
 import threading
 import unittest
 import urllib.error
@@ -105,12 +106,14 @@ class Store(Fixture):
         self.add("p2", "fan", "fan.test_two")
         self.add("room", "light", "light.test_lab")
         self.post({"climate.test_chamber": CLIMATE})
-        store = {"p1": {}}
-        with mock.patch.object(server, "app_added", lambda alias: store), mock.patch.object(server.onboard, "save_store"), \
-                mock.patch.object(server, "drop_link"), mock.patch.object(server.go2rtc, "remove_stream"), \
-                mock.patch.object(server, "fingerprint_dir", lambda: ROOT / "nowhere"), \
-                mock.patch.object(server, "store_path", lambda: ROOT / "nowhere.json"):
+        self.app.links["p1"].stop = lambda: None
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"STATE_DIRECTORY": tmp}), \
+                mock.patch.object(server.go2rtc, "remove_stream") as forgotten:
+            server.onboard.save_store(server.store_path(), {"p1": {"model": "C11"}, "p2": {"model": "N7"}})
             server.tool_remove_printer({"printer": "p1"})
+            self.assertEqual(set(server.onboard.load_store(server.store_path())), {"p2"})
+        forgotten.assert_called_once_with("p1")
+        self.assertEqual(set(self.app.links), {"p2"})
         self.assertEqual({a["printer"] for a in accessories.accessories_load(self.app)}, {"p2", "room"})
         self.assertNotIn("climate.test_chamber", self.acc.states)
 

@@ -6,7 +6,9 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
-from pygmy import server  # noqa: E402
+from testkit import FakeLink as Reporting, installed, make_app, server  # noqa: E402
+from core import commands  # noqa: E402
+from tools import filament, print_send, print_start  # noqa: E402
 
 UPLOAD = {"name": "air_test.gcode.3mf"}
 
@@ -17,15 +19,15 @@ class FakeLink:
 
 
 def note(raw):
-    with mock.patch.object(server, "read_status", return_value=raw), mock.patch.object(server, "load_upload", return_value=UPLOAD):
+    with mock.patch.object(print_send, "read_status", return_value=raw), mock.patch.object(print_send, "load_upload", return_value=UPLOAD):
         return server.start_not_seen_note("alpha", {"file_id": 7})
 
 
 def note_with_reply(raw, start_reply):
     link = FakeLink(start_reply)
-    with mock.patch.object(server, "read_status", return_value=raw), \
-            mock.patch.object(server, "load_upload", return_value=UPLOAD), \
-            mock.patch.object(server, "link_of", return_value=link):
+    with mock.patch.object(print_send, "read_status", return_value=raw), \
+            mock.patch.object(print_send, "load_upload", return_value=UPLOAD), \
+            mock.patch.object(print_send, "link_of", return_value=link):
         return server.start_not_seen_note("alpha", {"file_id": 7})
 
 
@@ -46,7 +48,7 @@ class StartNotSeenNote(unittest.TestCase):
         self.assertEqual(note({"state": "RUNNING", "subtask_name": "air_test"}), "")
 
     def test_no_note_when_the_status_cannot_be_read(self):
-        with mock.patch.object(server, "read_status", side_effect=server.ToolError("offline")):
+        with mock.patch.object(print_send, "read_status", side_effect=server.ToolError("offline")):
             self.assertEqual(server.start_not_seen_note("alpha", {"file_id": 7}), "")
 
     def test_printer_answered_fail_without_reason(self):
@@ -75,25 +77,28 @@ START_UPLOAD = {"name": "air_test.gcode.3mf", "weight_g": 10, "filament": "PLA",
 def prepare_summary(ams_units, feed_note=None, args=None, filaments=None, raw=None, db=None):
     captured = {}
 
-    def fake_issue_token(alias, action, params, summary, photo_url=None, **_sheet):
+    def fake_issue_token(app, alias, action, params, summary, photo_url=None, **_sheet):
         captured["summary"] = summary
         return []
 
     patches = {
-        "printer_id": mock.DEFAULT, "require_support": mock.DEFAULT, "assert_unlocked": mock.DEFAULT,
-        "load_upload": START_UPLOAD, "upload_color": None, "blocked_reason": None, "check_compatible": None,
-        "plate_mismatch": None, "snapshot_jpeg": b"jpg", "filament_note": "", "store_photo": "url",
-        "image_content": {}, "load_profile": {}, "feed_for": (0, feed_note), "upload_filaments": filaments or [],
-        "spool_sheet": {}, "stored_feed": None, "start_photo_on": True,  # the sheet's spool rows are covered by test_spool_confirm
+        "require_support": mock.DEFAULT, "assert_unlocked": mock.DEFAULT,
+        "blocked_reason": None, "load_profile": {},
+    }
+    file_and_spools = {
+        "load_upload": START_UPLOAD, "upload_color": None, "check_compatible": None, "plate_mismatch": None,
+        "filament_note": "", "feed_for": (0, feed_note), "store_photo": "url", "stored_feed": None, "start_photo_on": True,
+        "snapshot_jpeg": b"jpg", "image_content": {}, "spool_sheet": {},  # the sheet's spool rows are covered by test_spool_confirm
     }
     # each value is what the patched function returns (a bare dict would replace the function itself)
     patches = {k: v if v is mock.DEFAULT else mock.Mock(return_value=v) for k, v in patches.items()}
     status = {"state": "IDLE", "ams_units": ams_units, **(raw or {})}
-    with mock.patch.multiple(server, **patches), \
-            mock.patch.object(server, "read_status", return_value=status), \
-            mock.patch.object(server, "DB", db), \
+    app = make_app(db=db, links={"alpha": Reporting(status)}, cfg={"printers": {"alpha": 1}, "tokens": {}, "control": True})
+    with installed(app), mock.patch.multiple(commands, **patches), \
+            mock.patch.multiple(print_start, **{k: mock.Mock(return_value=v) for k, v in file_and_spools.items()}), \
+            mock.patch.object(filament, "upload_filaments", return_value=filaments or []), \
             mock.patch.object(server.library, "read", side_effect=FileNotFoundError), \
-            mock.patch.object(server, "issue_token", side_effect=fake_issue_token):
+            mock.patch.object(commands, "issue_token", side_effect=fake_issue_token):
         server.tool_prepare_print_start({"printer": "alpha", "file_id": 7, **(args or {})})
     return captured["summary"]
 
@@ -143,10 +148,10 @@ class PrepareSlot(unittest.TestCase):
 
 def wait(start_reply, timeout_s):
     link = FakeLink(start_reply)
-    with mock.patch.object(server, "read_status", return_value={"connected": True, "state": "IDLE", "subtask_name": "air_test"}), \
-            mock.patch.object(server, "load_upload", return_value=UPLOAD), \
-            mock.patch.object(server, "load_profile", return_value={"start_timeout_s": timeout_s}), \
-            mock.patch.object(server, "link_of", return_value=link):
+    reads = {"read_status": mock.Mock(return_value={"connected": True, "state": "IDLE", "subtask_name": "air_test"}), "link_of": mock.Mock(return_value=link)}
+    with mock.patch.multiple(commands, **reads), mock.patch.multiple(print_send, **reads), \
+            mock.patch.object(print_send, "load_upload", return_value=UPLOAD), \
+            mock.patch.object(commands, "load_profile", return_value={"start_timeout_s": timeout_s}):
         began = time.monotonic()
         result = server.wait_for_outcome("alpha", "start", {"file_id": 7})
         elapsed = time.monotonic() - began

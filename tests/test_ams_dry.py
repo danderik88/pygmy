@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import onboard, printer_link, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from tools import filament  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
 
 SERIAL = "00600A000008996"
@@ -32,7 +33,7 @@ class DryTool(unittest.TestCase):
         server.open_db(str(tmp / "state.db"))
         server.AXES.clear()
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")
-        self.model = mock.patch.object(server, "model_code", return_value="N7")  # a P2S: can start drying
+        self.model = mock.patch.object(filament, "model_code", return_value="N7")  # a P2S: can start drying
         self.model.start()
 
     def tearDown(self):
@@ -83,7 +84,7 @@ class DryTool(unittest.TestCase):
 
     def test_drying_needs_a_printer_that_can_start_it(self):
         self.ams("n3f/0", [drying(0)])
-        with mock.patch.object(server, "model_code", return_value="C12"):  # P1S
+        with mock.patch.object(filament, "model_code", return_value="C12"):  # P1S
             with self.assertRaises(server.ToolError) as ctx:
                 self.dry(unit="A", action="start", temp=55, hours=8)
         self.assertEqual(str(ctx.exception), "This printer cannot start AMS drying: use the button on the AMS")

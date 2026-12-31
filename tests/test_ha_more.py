@@ -7,6 +7,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
+from tools import status as status_tools  # noqa: E402
 from pygmy import onboard, printer_link  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
@@ -181,9 +182,9 @@ class EmptyAms(unittest.TestCase):
     def test_ams_with_every_slot_empty_is_still_shown(self):
         raw = {"ams": [{"id": "0", "humidity": "4", "tray": [{"id": str(i)} for i in range(4)]}],
                "ams_exist_bits": "0", "tray_now": 255}
-        with mock.patch.object(server, "status_of", return_value=raw), mock.patch.object(server, "DB", None), \
-                mock.patch.object(server, "model_code", return_value=None), \
-                mock.patch.object(server, "envelope_of", return_value=None):
+        with installed(make_app(db=None)), mock.patch.object(status_tools, "status_of", return_value=raw), \
+                mock.patch.object(status_tools, "model_code", return_value=None), \
+                mock.patch.object(status_tools, "envelope_of", return_value=None):
             status = server.status_dict({"printer": "p1s"})
         unit, = status["ams_units"]
         self.assertEqual([s["slot"] for s in unit["slots"]], ["A1", "A2", "A3", "A4"])

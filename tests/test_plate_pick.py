@@ -17,6 +17,7 @@ import slicer  # noqa: E402
 import slicerd  # noqa: E402
 from pygmy import server  # noqa: E402
 from printer_link import project_file  # noqa: E402
+from tools import files  # noqa: E402
 
 MODEL_SETTINGS = """<?xml version="1.0" encoding="UTF-8"?>
 <config>
@@ -109,7 +110,7 @@ class PlatePickerInTheApp(unittest.TestCase):
         self.assertIn("return openPlatePicker();", app)
         self.assertIn("plate_no: pnPlate()", app)
         self.assertIn('rpc("plate_preview"', app)
-        self.assertIs(server.APP_TOOLS["plate_preview"][0], server.tool_plate_preview)
+        self.assertIs(server.APP_TOOLS["plate_preview"][0].__wrapped__, files.tool_plate_preview)
 
 
 if __name__ == "__main__":

@@ -7,8 +7,11 @@ from pathlib import Path
 from unittest import mock
 
 ROOT = Path(__file__).parent.parent
-sys.path.insert(0, str(ROOT / "src"))
-from pygmy import printer_link, server  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
+from pygmy import printer_link  # noqa: E402
+from core import commands  # noqa: E402
+from tools import options  # noqa: E402
 
 
 class ProjectFileTest(unittest.TestCase):
@@ -95,10 +98,8 @@ class PrinterInfoTest(unittest.TestCase):
 
     def info(self, fake=None):
         fake = fake or self.Fake(fun="80")
-        with mock.patch.object(server, "link_of", lambda alias: fake), \
-                mock.patch.object(server, "load_profile", lambda alias: {"model": "A1"}), \
-                mock.patch.object(server, "DB", None), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True}):
+        with mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "A1"}), \
+                installed(make_app(db=None, links={"a1": fake}, cfg={"printers": {"a1": 1}, "control": True})):
             return json.loads(server.tool_printer_info({"printer": "a1"})[0]["text"])
 
     def test_bambu_printer_reports_the_flow_calibration_option(self):
@@ -114,9 +115,7 @@ class PrinterInfoTest(unittest.TestCase):
 
     def test_status_options_keep_the_other_switches(self):
         fake = self.Fake(fun="80", options={"from_the_printer": True})
-        with mock.patch.object(server, "link_of", lambda alias: fake), \
-                mock.patch.object(server, "DB", None), \
-                mock.patch.dict(server.CFG, {"printers": {"a1": 1}, "control": True}):
+        with installed(make_app(db=None, links={"a1": fake}, cfg={"printers": {"a1": 1}, "control": True})):
             options = server.status_dict({"printer": "a1"})["options"]
         self.assertEqual((options["from_the_printer"], options["pygmy_spaghetti"], options["pygmy_flow_cali"]),
                          (True, True, "on"))
@@ -128,9 +127,9 @@ if __name__ == "__main__":
 
 class P1HasNoFlowStep(unittest.TestCase):
     def test_p1_hides_the_option(self):
-        with mock.patch.object(server, "load_profile", lambda alias: {"model": "P1S"}), \
-                mock.patch.object(server, "is_bambu", lambda alias: True):
+        with mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "P1S"}), \
+                mock.patch.object(options, "is_bambu", lambda links, alias: True):
             self.assertFalse(server.flow_cali_shown("p1s", {"fun": "80"}))
-        with mock.patch.object(server, "load_profile", lambda alias: {"model": "A1"}), \
-                mock.patch.object(server, "is_bambu", lambda alias: True):
+        with mock.patch.object(commands, "load_profile", lambda app, alias: {"model": "A1"}), \
+                mock.patch.object(options, "is_bambu", lambda links, alias: True):
             self.assertTrue(server.flow_cali_shown("a1", {"fun": "80"}))

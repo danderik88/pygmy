@@ -15,7 +15,8 @@ from unittest import mock
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
-from pygmy import server  # noqa: E402
+from testkit import installed, make_app, server  # noqa: E402
+from tools import requests  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
 
 slicer = server.slicer  # the module server.py imports, so setup() reaches the worker
@@ -122,8 +123,9 @@ class SlicerBase(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         tmp = Path(self.tmp.name)
         (tmp / "a1.json").write_text(json.dumps(PROFILE))
-        server.CFG.update(printers={"a1": 1}, tokens={}, control=True, profiles=str(tmp),
-                          public_url="http://pygmy", orca_wake_url=None)
+        self.app = self.enterContext(installed(make_app(db=None, cfg={
+            "printers": {"a1": 1}, "tokens": {}, "control": True, "profiles": str(tmp),
+            "public_url": "http://pygmy", "orca_wake_url": None})))
         server.open_db(str(tmp / "state.db"))
         server.library.setup(str(tmp / "files"))
         self.link = server.LINKS["a1"] = direct_tests.FakeLink(state="IDLE")
@@ -136,10 +138,7 @@ class SlicerBase(unittest.TestCase):
 
     def tearDown(self):
         slicer.setup("", "")
-        server.SLICE_WAKE.clear()
         server.DB.close()
-        server.LINKS.clear()
-        server.CFG.pop("control", None)
         self.tmp.cleanup()
 
     def row(self, rid, *cols):
@@ -205,14 +204,10 @@ class SlicerBase(unittest.TestCase):
     def test_one_slice_at_a_time(self):
         server.upload_model("a1", "one.stl", b"x", engine="server", slot="external")
         server.upload_model("a1", "two.stl", b"x", engine="server", slot="external")
-        orig_wait = server.SLICE_WAKE.wait
-        server.SLICE_WAKE.wait = lambda *a, **k: (_ for _ in ()).throw(SystemExit)
-        try:
+        with mock.patch.object(self.app.slice_wake, "wait", side_effect=SystemExit):
             thread = threading.Thread(target=server.slice_worker, daemon=True)
             thread.start()
             thread.join(timeout=10)
-        finally:
-            server.SLICE_WAKE.wait = orig_wait
         self.assertFalse(thread.is_alive())
         self.assertEqual(self.state.max_concurrent, 1)
         rows = server.DB.execute("SELECT status FROM print_requests ORDER BY id").fetchall()
@@ -220,24 +215,20 @@ class SlicerBase(unittest.TestCase):
 
     def test_orca_engine_still_wakes_orca(self):
         called = []
-        real_wake = server.wake_orca
-        server.wake_orca = lambda rid: called.append(rid) or None
-        self.addCleanup(setattr, server, "wake_orca", real_wake)
+        self.enterContext(mock.patch.object(requests, "wake_orca", lambda app, rid: called.append(rid) or None))
         o = server.upload_model("a1", "o.stl", b"x", engine="orca")
         self.assertEqual(o["outcome"], "queued for Orca-Cad")
         self.assertEqual(called, [o["request_id"]])
-        server.SLICE_WAKE.clear()
+        self.app.slice_wake.clear()
         s = server.upload_model("a1", "s.stl", b"x", engine="server", slot="external")
         self.assertEqual(s["outcome"], "queued for slicing")
         self.assertEqual(called, [o["request_id"]])
-        self.assertTrue(server.SLICE_WAKE.is_set())
+        self.assertTrue(self.app.slice_wake.is_set())
 
     def test_default_engine_orca_without_slot(self):
         """Slicer available but no slot: keep the default on Orca-Cad."""
         called = []
-        real_wake = server.wake_orca
-        server.wake_orca = lambda rid: called.append(rid) or None
-        self.addCleanup(setattr, server, "wake_orca", real_wake)
+        self.enterContext(mock.patch.object(requests, "wake_orca", lambda app, rid: called.append(rid) or None))
         self.assertTrue(slicer.available())
         reply = server.tool_request_print({"printer": "a1", "url": "https://www.printables.com/model/1-cube"})
         out = json.loads(reply[0]["text"])
@@ -246,9 +237,7 @@ class SlicerBase(unittest.TestCase):
 
     def test_plain_put_still_orca(self):
         called = []
-        real_wake = server.wake_orca
-        server.wake_orca = lambda rid: called.append(rid) or None
-        self.addCleanup(setattr, server, "wake_orca", real_wake)
+        self.enterContext(mock.patch.object(requests, "wake_orca", lambda app, rid: called.append(rid) or None))
         self.assertTrue(slicer.available())
         out = server.upload_model("a1", "plain.stl", b"solid x")
         self.assertEqual(out["engine"], "orca")
@@ -395,7 +384,6 @@ class SlicerBase(unittest.TestCase):
         link = server.MoonrakerLink("sv08", "127.0.0.1", port=1)
         link.snapshot = lambda: {"connected": True, "state": "IDLE", "ams": [], "vt_tray": []}
         server.LINKS["sv08"] = link
-        self.addCleanup(server.LINKS.pop, "sv08", None)
         with mock.patch.dict(server.CFG["printers"], {"sv08": 2}):
             server.tool_set_spool({"printer": "sv08", "profile_id": "GFG99", "color": "FF0000FF"})
             did = server.upload_model("a1", "cube.stl", b"solid x", draft=True)["id"]
@@ -430,7 +418,7 @@ class SlicerBase(unittest.TestCase):
         raw["ams"] = [{"id": 0, "tray": [{"id": 0, "tray_type": "PLA", "tray_color": "FF0000FF", "tray_info_idx": "GFA01"},
                                          {"id": 2, "tray_type": "PLA", "tray_color": "FFFFFFFF", "tray_info_idx": "GFA01"}]}]
         model = (Path(__file__).parent / "fixtures" / "cubo-bicolore.3mf").read_bytes()
-        with mock.patch.object(server, "read_status", return_value=raw):
+        with mock.patch.object(self.link, "snapshot", return_value=raw):
             did = server.upload_model("a1", "cubo-bicolore.3mf", model, draft=True)["id"]
             server.tool_slice_request({"printer": "a1", "id": did, "slots": ["A1", "A3"], "choices": {}, "copies": 1})
             self.assertTrue(server.slice_once())
@@ -443,7 +431,7 @@ class SlicerBase(unittest.TestCase):
         """Three model colours, no AMS: the one loaded spool is sent three times."""
         raw = dict(self.link.snapshot())
         raw.pop("ams", None)
-        with mock.patch.object(server, "read_status", return_value=raw):
+        with mock.patch.object(self.link, "snapshot", return_value=raw):
             did = server.upload_model("a1", "three.3mf",
                                       model_3mf(colors=["#FF0000", "#00FF00", "#0000FF"]), draft=True)["id"]
             server.tool_slice_request({"printer": "a1", "id": did, "slots": ["external"] * 3,
@@ -465,14 +453,10 @@ class SlicerBase(unittest.TestCase):
 
     def test_slice_worker_resets_stuck_first(self):
         calls = []
-        real_reset, orig_wait = server.reset_stuck_slices, server.SLICE_WAKE.wait
-        server.reset_stuck_slices = lambda: calls.append(1)
-        server.SLICE_WAKE.wait = lambda *a, **k: (_ for _ in ()).throw(SystemExit)
-        try:
-            with self.assertRaises(SystemExit):
-                server.slice_worker()
-        finally:
-            server.reset_stuck_slices, server.SLICE_WAKE.wait = real_reset, orig_wait
+        with mock.patch.object(requests, "reset_stuck_slices", lambda app: calls.append(1)), \
+                mock.patch.object(self.app.slice_wake, "wait", side_effect=SystemExit), \
+                self.assertRaises(SystemExit):
+            server.slice_worker()
         self.assertEqual(calls, [1])
 
     def test_cancel_during_slice_removes_uploaded_files(self):
@@ -521,7 +505,7 @@ class SlicerBase(unittest.TestCase):
         self.state.error_body = {"error": "too_big", "size": [200, 150, 90], "bed": [180, 180, 180],
                                  "fits_on": ["Bambu Lab P1S 0.4 nozzle"]}
         with mock.patch.dict(server.CFG, {"printers": {"a1": 1, "p1s": 2}}), \
-                mock.patch.object(server, "app_names_models", lambda: ({"p1s": "Workshop P1S"}, {})):
+                mock.patch.object(requests, "app_names_models", lambda app: ({"p1s": "Workshop P1S"}, {})):
             rid = server.upload_model("a1", "big.stl", b"x", engine="server", slot="external")["request_id"]
             self.assertTrue(server.slice_once())
         self.assertEqual(self.row(rid, "status", "note"),

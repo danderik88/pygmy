@@ -11,9 +11,10 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src" / "pygmy"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from testkit import installed, make_app, server  # noqa: E402
 import devices  # noqa: E402
-import server  # noqa: E402
+from pygmy_http import routes  # noqa: E402
 
 
 def memdb():
@@ -114,14 +115,11 @@ class OverHttp(unittest.TestCase):
         devices.CACHE[0] = None
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        server.DB_PATH = str(Path(tmp.name) / "state.db")
-        memdb_file = sqlite3.connect(server.DB_PATH)
+        db_path = str(Path(tmp.name) / "state.db")
+        memdb_file = sqlite3.connect(db_path)
         memdb_file.execute("CREATE TABLE settings (printer TEXT, key TEXT, value TEXT, PRIMARY KEY (printer, key))")
         memdb_file.close()
-        self.addCleanup(lambda: setattr(server, "DB_PATH", None))
-        saved = dict(server.CFG)
-        self.addCleanup(lambda: (server.CFG.clear(), server.CFG.update(saved)))
-        server.CFG.update(printers={}, tokens={"imac": "i" * 40})
+        self.enterContext(installed(make_app(db=None, db_path=db_path, cfg={"printers": {}, "tokens": {"imac": "i" * 40}})))
         self.http = ThreadingHTTPServer(("127.0.0.1", 0), server.Handler)
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         self.addCleanup(self.http.server_close)
@@ -503,7 +501,7 @@ async function rpc(n, a) { calls.push(a); if (refuse) throw new Error(refuse); r
             self.assertEqual(data[12:16], b"IHDR")
             self.assertEqual((int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")), (n, n))
             self.assertIn(f"/icon-{n}.png", srcs)
-            self.assertIn(f"/icon-{n}.png", server.STATIC)
+            self.assertIn(f"/icon-{n}.png", routes.STATIC)
 
 
 if __name__ == "__main__":

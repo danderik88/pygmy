@@ -34,6 +34,11 @@ def ha_mode(db):
     return mode if mode in HA_MODES else "integration"
 
 
+def ha_shared(db, alias):
+    """Home Assistant may see this printer; on unless the user switched it off in the printer's Options."""
+    return switch_on(db, alias, "ha_share")
+
+
 def switch_on(db, alias, key):
     """A per-printer Pygmy switch; on unless the user switched it off in the app."""
     try:
@@ -41,3 +46,17 @@ def switch_on(db, alias, key):
     except (AttributeError, sqlite3.Error):  # no database (status read in tests): the switch stays on
         return True
     return not row or row[0] != "off"
+
+
+def parse_pairs(text):
+    """"a=1,b=2" of an environment variable as a dict; empty is an error."""
+    pairs = dict(item.split("=", 1) for item in text.split(",") if item)
+    if not pairs:
+        raise ValueError("empty list")
+    return pairs
+
+
+def env_public_url(env=None):
+    """The secure https address tailscale.sh publishes, or empty: the app offers a one-tap switch to it."""
+    env = os.environ if env is None else env
+    return (env.get("PYGMY_PUBLIC_URL") or "").strip().rstrip("/")

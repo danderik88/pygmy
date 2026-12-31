@@ -9,6 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
 from core.settings import ha_rows  # noqa: E402
 from ha import bridge  # noqa: E402
+from tools import status  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
 
 APP = (ROOT / "src" / "pygmy" / "app.html").read_text()
@@ -90,9 +91,8 @@ class MqttSwitch(unittest.TestCase):
 
     def test_start_logs_why_mqtt_stays_off(self):
         os.environ["PYGMY_HA_MQTT_PASSWORD"] = ""
+        os.environ["STATE_DIRECTORY"] = "/nonexistent"  # no printers added; setUp's patch puts the variable back
         with mock.patch("sys.stderr") as err, \
-                mock.patch.object(server.onboard, "load_store", return_value={}), \
-                mock.patch.object(server, "store_path", return_value=Path("x")), \
                 mock.patch.object(bridge.mqtt.HaBridge, "start"):
             server.start_ha()
         self.assertIsNone(self.app.ha.client)
@@ -157,9 +157,9 @@ class MqttSwitch(unittest.TestCase):
 
     def test_status_lists_only_for_home_assistant(self):
         raw = {"connected": True, "state": "IDLE"}
-        with mock.patch.object(server, "status_of", return_value=raw), \
-                mock.patch.object(server, "plate_clear_pending", return_value=False), \
-                mock.patch.object(server, "pygmy_lists", return_value={"ready_files": ["x"]}):
+        with mock.patch.object(status, "status_of", return_value=raw), \
+                mock.patch.object(status, "plate_clear_pending", return_value=False), \
+                mock.patch.object(bridge, "pygmy_lists", return_value={"ready_files": ["x"]}):
             self.assertNotIn("ready_files", server.status_dict({"printer": "a1"}))
             self.assertEqual(server.ha_status("a1")["ready_files"], ["x"])
 
