@@ -1,4 +1,6 @@
 import pathlib
+import shutil
+import subprocess
 import sys
 import unittest
 
@@ -22,8 +24,6 @@ class AppBuildTest(unittest.TestCase):
         self.assertEqual(found, set(build_app.PARTS))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class PrintNowPowerOffWiredTest(unittest.TestCase):
@@ -31,3 +31,19 @@ class PrintNowPowerOffWiredTest(unittest.TestCase):
         html = (pathlib.Path(__file__).resolve().parent.parent / "src/pygmy/app.html").read_text()
         for needle in ('id="pnpoweron"', "Printer off. Turn it on to print", 'info.power === "off" ? " — Off"'):
             self.assertIn(needle, html)
+
+
+@unittest.skipUnless(shutil.which("node"), "node not on PATH")
+class EntitySearchTest(unittest.TestCase):
+    def test_every_word_matches_name_or_id(self):
+        src = (pathlib.Path(__file__).resolve().parent.parent / "src/pygmy/app/js/13-accessories.js").read_text()
+        match = next(l for l in src.splitlines() if l.startswith("const accMatch"))
+        code = match + """
+const hay = "Luce Garage switch.shelly_1";
+console.log(JSON.stringify(["", "garage", "SHELLY luce", " luce  ", "cucina", "luce cucina"].map(q => accMatch(hay, q))));"""
+        run = subprocess.run([shutil.which("node"), "-e", code], capture_output=True, text=True)
+        self.assertEqual(run.stdout.strip(), "[true,true,true,true,false,false]", run.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()

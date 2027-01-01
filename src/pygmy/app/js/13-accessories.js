@@ -23,8 +23,18 @@ function accOptions(owner) {
   return h + `<p class="note">${ACC_KINDS[accAdd.kind]}: pick one from Home Assistant</p>`
     + (accAdd.reason ? `<p class="note bad">${esc(accAdd.reason)}</p>`
       : !list ? `<p class="note"><i style="display: inline-block; width: 12px; height: 12px; margin-right: 6px; vertical-align: -2px; border: 2px solid var(--muted); border-top-color: transparent; border-radius: 50%; animation: spin .8s linear infinite"></i>Asking Home Assistant…</p>`
-      : `<div style="display: flex; flex-direction: column; gap: 8px">` + list.map(e => `<button class="btn" data-acc="pick" data-entity="${esc(e.entity_id)}" data-name="${esc(e.name || "")}">${esc(e.name || e.entity_id)} <small class="note">${e.bays ? `${e.bays} bay${e.bays === 1 ? "" : "s"} · ` : ""}${esc(e.entity_id)}</small></button>`).join("") + `</div>`)
+      : `<div style="display: flex; flex-direction: column; gap: 8px">` + (list.length > 8 ? `<input id="accq" type="search" autocomplete="off" placeholder="Search ${list.length} by name"><p id="accnone" class="note" hidden>No match</p>` : "")
+      + list.map(e => `<button class="btn" data-q="${esc(`${e.name || ""} ${e.entity_id}`)}" data-acc="pick" data-entity="${esc(e.entity_id)}" data-name="${esc(e.name || "")}">${esc(e.name || e.entity_id)} <small class="note">${e.bays ? `${e.bays} bay${e.bays === 1 ? "" : "s"} · ` : ""}${esc(e.entity_id)}</small></button>`).join("") + `</div>`)
     + `<div class="row"><button class="btn" data-acc="cancel">Cancel</button></div>`;
+}
+// A long Home Assistant list is searched by name or entity id, every typed word in any order.
+const accMatch = (hay, q) => q.toLowerCase().split(/\s+/).every(w => hay.toLowerCase().includes(w));
+// Hides rows in place: repainting would take the keyboard away while typing.
+function accFilter() {
+  const q = $("accq"); if (!q) return;
+  let n = 0;
+  for (const b of q.parentElement.querySelectorAll("[data-q]")) { const ok = accMatch(b.dataset.q, q.value); b.style.display = ok ? "" : "none"; n += ok; }
+  $("accnone").hidden = n > 0;
 }
 // The integration answers on its next poll: ask again every 2 s, 15 s at most, then say so.
 async function accLoad(owner, kind) {

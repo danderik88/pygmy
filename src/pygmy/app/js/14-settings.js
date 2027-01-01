@@ -177,6 +177,7 @@ function paintOpts() {
         `<p class="note">Spools set in Bambu Studio with your own filament presets show only the material. Pick the preset files once and Pygmy shows their names: in Bambu Studio's folder, user → your id → filament → base, select all the .json files.</p>`
         + `<label class="btn" style="text-align:center">Choose preset files<input id="studiofiles" type="file" accept=".json,application/json" multiple hidden></label>`);
   for (const id in keep) if ($(id)) $(id).value = keep[id];
+  if ($("accq")) { $("accq").oninput = accFilter; accFilter(); }
   for (const d of optAll("details")) d.ontoggle = () => secOpen[d.dataset.sec] = d.open;
   for (const b of optAll("[data-copy]")) b.onclick = () => copyText(b.dataset.copy);
   for (const b of optAll("[data-n]")) b.onclick = () => notifClick(b);
