@@ -129,6 +129,12 @@ class SeveralPlates(unittest.TestCase):
 
 class CrashBanner(unittest.TestCase):
     """A script error showed as a black page on an installed app (2026-11-23): it now says what failed."""
+    def test_resize_observer_warning_is_not_a_crash(self):
+        root = Path(__file__).resolve().parents[1] / "src/pygmy/app"
+        self.assertIn('startsWith("ResizeObserver loop")', (root / "crash-guard.html").read_text())
+        # and the Overview does not resize a column inside the observer callback
+        self.assertIn("requestAnimationFrame", (root / "js/03-status-overview.js").read_text().split("function ovFit")[1].split("function ovSlices")[0])
+
     def test_an_uncaught_error_is_shown_with_a_reload_button(self):
         html = (Path(__file__).resolve().parents[1] / "src" / "pygmy" / "app.html").read_text()
         self.assertIn('addEventListener("error"', html)

@@ -154,12 +154,13 @@ function ovFit(f) {
   const doc = f.contentDocument, col = f.parentElement;
   if (!col || !doc || !doc.documentElement.classList.contains("embed")) return;
   // The frame's own ResizeObserver (same origin): it goes away with the frame.
-  new f.contentWindow.ResizeObserver(() => {
+  // Resized on the next frame: doing it inside the callback trips "ResizeObserver loop".
+  new f.contentWindow.ResizeObserver(() => requestAnimationFrame(() => {
     const h = doc.body.offsetHeight;
     if (!h || !f.parentElement) return;
     col.style.minHeight = "0"; col.style.height = h + 2 + "px";  // 2: the column's border
     ovSlices();
-  }).observe(doc.body);
+  })).observe(doc.body);
 }
 // A frame as tall as its content has no viewport of its own: tell it which slice of it is on screen
 // (--vtop, --vh), so that its sheets, toast and full screen camera open there.

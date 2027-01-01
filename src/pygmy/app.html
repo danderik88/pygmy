@@ -702,7 +702,8 @@ html.embed .amsmini:has(.amu:nth-child(3)) .amu b { width: 3px; }
 <script>
 // A script error must never leave a black page: say what it was, with a way out.
 addEventListener("error", e => {
-  if (document.getElementById("crash")) return;
+  // Chrome reports this layout warning as an error; nothing is broken.
+  if (String(e.message).startsWith("ResizeObserver loop") || document.getElementById("crash")) return;
   const d = document.createElement("div"), b = document.createElement("button");
   d.id = "crash";
   d.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:999;background:#2a1d1d;color:#f4dede;border:1px solid #7a3b3b;border-radius:12px;padding:12px;font:13px -apple-system,sans-serif";
@@ -987,12 +988,13 @@ function ovFit(f) {
   const doc = f.contentDocument, col = f.parentElement;
   if (!col || !doc || !doc.documentElement.classList.contains("embed")) return;
   // The frame's own ResizeObserver (same origin): it goes away with the frame.
-  new f.contentWindow.ResizeObserver(() => {
+  // Resized on the next frame: doing it inside the callback trips "ResizeObserver loop".
+  new f.contentWindow.ResizeObserver(() => requestAnimationFrame(() => {
     const h = doc.body.offsetHeight;
     if (!h || !f.parentElement) return;
     col.style.minHeight = "0"; col.style.height = h + 2 + "px";  // 2: the column's border
     ovSlices();
-  }).observe(doc.body);
+  })).observe(doc.body);
 }
 // A frame as tall as its content has no viewport of its own: tell it which slice of it is on screen
 // (--vtop, --vh), so that its sheets, toast and full screen camera open there.

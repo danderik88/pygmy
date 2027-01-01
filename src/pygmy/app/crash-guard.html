@@ -1,7 +1,8 @@
 <script>
 // A script error must never leave a black page: say what it was, with a way out.
 addEventListener("error", e => {
-  if (document.getElementById("crash")) return;
+  // Chrome reports this layout warning as an error; nothing is broken.
+  if (String(e.message).startsWith("ResizeObserver loop") || document.getElementById("crash")) return;
   const d = document.createElement("div"), b = document.createElement("button");
   d.id = "crash";
   d.style.cssText = "position:fixed;left:12px;right:12px;bottom:12px;z-index:999;background:#2a1d1d;color:#f4dede;border:1px solid #7a3b3b;border-radius:12px;padding:12px;font:13px -apple-system,sans-serif";
