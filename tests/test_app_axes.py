@@ -8,7 +8,7 @@ ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 from pygmy import server  # noqa: E402
-from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 from tools import camera  # noqa: E402
 from printer_link import PrinterLink, to_snapshot  # noqa: E402
 
@@ -51,16 +51,16 @@ class AppAxesTest(unittest.TestCase):
         self.assertIn('rpc("set_expert"', html)
 
     def test_error_text_joins_descriptions(self):
-        flat = ha_mqtt.flat_state({"attention": [{"description": "Pull the filament"}, {"description": "Bed"}]})
+        flat = ha_state.flat_state({"attention": [{"description": "Pull the filament"}, {"description": "Bed"}]})
         self.assertEqual(flat["errors"], "Pull the filament; Bed")
-        self.assertEqual(ha_mqtt.flat_state({})["errors"], "")
-        long = ha_mqtt.flat_state({"attention": [{"description": "x" * 400}]})["errors"]
+        self.assertEqual(ha_state.flat_state({})["errors"], "")
+        long = ha_state.flat_state({"attention": [{"description": "x" * 400}]})["errors"]
         self.assertEqual(len(long), 250)
 
     def test_end_reason(self):
-        self.assertEqual(ha_mqtt.flat_state({"state": "FAILED", "print_error": 0x0300400C})["end_reason"], "stopped")
-        self.assertEqual(ha_mqtt.flat_state({"state": "FAILED", "print_error": 0x07008011})["end_reason"], "failed")
-        self.assertEqual(ha_mqtt.flat_state({"state": "RUNNING", "print_error": 0x0300400C})["end_reason"], "none")
+        self.assertEqual(ha_state.flat_state({"state": "FAILED", "print_error": 0x0300400C})["end_reason"], "stopped")
+        self.assertEqual(ha_state.flat_state({"state": "FAILED", "print_error": 0x07008011})["end_reason"], "failed")
+        self.assertEqual(ha_state.flat_state({"state": "RUNNING", "print_error": 0x0300400C})["end_reason"], "none")
 
     def test_fans_and_options_from_report(self):
         link = PrinterLink("a1", "host", "s", "code", "/nonexistent")

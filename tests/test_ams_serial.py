@@ -12,6 +12,9 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 from pygmy import printer_link  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import commands as ha_commands  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 
 STATUS = {"connected": True, "state": "RUNNING", "progress": 42, "remaining_time": 17, "layer_num": 3,
           "total_layers": 90, "subtask_name": "x", "speed_level": 2, "hms_count": 0, "chamber_light": True,
@@ -55,7 +58,7 @@ class SerialFromGetVersion(unittest.TestCase):
 
 class SerialDiscovery(unittest.TestCase):
     def test_serial_unit_discovery_shape(self):
-        pairs = ha_mqtt.serial_unit_discovery(SERIAL, "AMS", "alpha", "A", "Alpha")
+        pairs = ha_discovery.serial_unit_discovery(SERIAL, "AMS", "alpha", "A", "Alpha")
         cfg = dict(pairs)
         s = SERIAL.lower()
         for topic in ("homeassistant/sensor/pygmy_ams_%s/printer/config" % s,
@@ -77,7 +80,7 @@ class SerialDiscovery(unittest.TestCase):
         self.assertEqual(cfg["homeassistant/button/pygmy_ams_%s/read_1/config" % s]["name"], "Re-read filament 1")
 
     def test_printer_device_manufacturer_is_pygmy(self):
-        cfg = dict((t, c) for t, c in ha_mqtt.discovery("a1"))
+        cfg = dict((t, c) for t, c in ha_discovery.discovery("a1"))
         device = cfg["homeassistant/sensor/pygmy_a1/nozzle/config"]["device"]
         self.assertEqual(device["manufacturer"], "Bambu Lab")
 
@@ -166,19 +169,19 @@ class HaBridgeSerial(unittest.TestCase):
         status = dict(STATUS)
         status["tray_now"] = 0  # A1
         status["ams_units"] = [self.unit("A", SERIAL)]
-        flat = ha_mqtt.flat_state(status)
+        flat = ha_state.flat_state(status)
         self.assertEqual(flat["active_slot"], "A1")
         self.assertEqual(flat["active_slot_serial"], SERIAL)
         status["tray_now"] = 255
-        flat = ha_mqtt.flat_state(status)
+        flat = ha_state.flat_state(status)
         self.assertIsNone(flat["active_slot_serial"])
 
     def test_ams_command_resolves_where_the_serial_is_now(self):
         loc = {SERIAL.lower(): {"alias": "bravo", "letter": "C", "model": "AMS"}}
-        self.assertEqual(ha_mqtt.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_1", b"PRESS", loc),
+        self.assertEqual(ha_commands.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_1", b"PRESS", loc),
                          ("bravo", "read_c1", "C1"))
-        self.assertIsNone(ha_mqtt.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_1", b"PRESS", {}))
-        self.assertIsNone(ha_mqtt.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_5", b"PRESS", loc))
+        self.assertIsNone(ha_commands.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_1", b"PRESS", {}))
+        self.assertIsNone(ha_commands.parse_ams_command(f"pygmy/ams/{SERIAL.lower()}/cmd/read_5", b"PRESS", loc))
         status = dict(STATUS)
         status["ams_units"] = [self.unit("A", SERIAL)]
         b = self.bridge(lambda a: status, aliases=("a1",))

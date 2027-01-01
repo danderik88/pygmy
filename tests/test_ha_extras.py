@@ -12,7 +12,8 @@ import sqlite3
 from unittest import mock
 sys.path.insert(0, str(ROOT / "tests"))
 from testkit import installed, make_app, server  # noqa: E402
-from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 
 STATUS = {"queue_files": ["a.gcode.3mf", "b.gcode.3mf"], "ready_files": ["c.gcode.3mf"], "requests_pending": 1}
 
@@ -23,18 +24,18 @@ def find(pairs, alias, obj):
 
 class Extras(unittest.TestCase):
     def test_flat_state_counts(self):
-        flat = ha_mqtt.flat_state(STATUS)
+        flat = ha_state.flat_state(STATUS)
         self.assertEqual((flat["queue_count"], flat["ready_count"], flat["requests_pending"]), (2, 1, 1))
         self.assertEqual(flat["queue_items"], ["a.gcode.3mf", "b.gcode.3mf"])
         self.assertEqual(flat["ready_items"], ["c.gcode.3mf"])
 
     def test_flat_state_empty(self):
-        flat = ha_mqtt.flat_state({})
+        flat = ha_state.flat_state({})
         self.assertEqual((flat["queue_count"], flat["ready_count"], flat["requests_pending"]), (0, 0, 0))
         self.assertEqual((flat["queue_items"], flat["ready_items"]), ([], []))
 
     def test_discovery_has_extras(self):
-        pairs = dict(ha_mqtt.discovery("a1"))
+        pairs = dict(ha_discovery.discovery("a1"))
         for obj, name, tpl in (("queue", "Queue", "queue_count"), ("ready_files", "Ready to print", "ready_count"),
                                ("print_requests", "Print requests", "requests_pending")):
             cfg = find(pairs, "a1", obj)
@@ -47,7 +48,7 @@ class Extras(unittest.TestCase):
         self.assertTrue(find(pairs, "a1", "queue")["json_attributes_topic"].endswith("/state"))
 
     def test_lists_capped_at_20(self):
-        flat = ha_mqtt.flat_state({"queue_files": [f"f{i}" for i in range(25)], "ready_files": [f"r{i}" for i in range(30)]})
+        flat = ha_state.flat_state({"queue_files": [f"f{i}" for i in range(25)], "ready_files": [f"r{i}" for i in range(30)]})
         self.assertEqual((flat["queue_count"], flat["ready_count"]), (25, 30))
         self.assertEqual((len(flat["queue_items"]), len(flat["ready_items"])), (20, 20))
 

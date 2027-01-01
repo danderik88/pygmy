@@ -139,7 +139,12 @@ field on `App`, never a module global.
 | Module | What it holds |
 |---|---|
 | `ha/bridge.py` | The mode, sharing, `start_ha`, what the integration polls (`ha_snapshot`, `ha_events`, `ha_photo`), its commands (`ha_action`) |
-| `ha/mqtt.py` | `HaBridge`: the topic store, MQTT Discovery, the state topics, command parsing |
+| `ha/mqtt.py` | `HaBridge`: the MQTT client, the topic store, publishing the state topics |
+| `ha/discovery.py` | The entities Home Assistant creates (MQTT Discovery): add a sensor here |
+| `ha/state.py` | `flat_state`: the values those entities read |
+| `ha/events.py` | What is worth a notification, and its wording |
+| `ha/commands.py` | Parsing what Home Assistant sends |
+| `ha/const.py` | Names and limits shared by the above |
 | `ha/text.py` | `ha_english`: refusals worded in English |
 
 ### `pygmy_http/`: HTTP

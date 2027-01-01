@@ -12,6 +12,7 @@ sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import onboard, printer_link, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
 from tools import filament  # noqa: E402
 import test_pygmy_direct as direct_tests  # noqa: E402
 
@@ -167,7 +168,7 @@ class SnapshotDrying(unittest.TestCase):
 
 class HaDryEntities(unittest.TestCase):
     def topics(self, model, ams_drying=True):
-        return dict(ha_mqtt.serial_unit_discovery(SERIAL, model, "a1", "A", "Alpha", ams_drying))
+        return dict(ha_discovery.serial_unit_discovery(SERIAL, model, "a1", "A", "Alpha", ams_drying))
 
     def test_dry_entities_only_with_a_heater(self):
         pro = self.topics("AMS 2 Pro")

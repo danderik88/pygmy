@@ -13,7 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src" / "pygmy")
 import moonraker_link as ml  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 from pygmy import server  # noqa: E402
-from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import events as ha_events  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 from tools import requests  # noqa: E402
 
 STATUS = {
@@ -541,7 +542,7 @@ class KlipperErrors(unittest.TestCase):
 
     def flat(self):
         snap = self.link.snapshot()
-        return ha_mqtt.flat_state({**snap, "attention": server.attention(snap)})
+        return ha_state.flat_state({**snap, "attention": server.attention(snap)})
 
     def test_idle_error_once_and_old_lines_ignored(self):
         FakeMoonraker.gcode_store = [{"time": 100, "message": "!! Must home axis first"}]
@@ -555,11 +556,11 @@ class KlipperErrors(unittest.TestCase):
         self.link.poll()
         cur = self.flat()
         self.assertEqual(cur["alarm"], "Probe problem: Probe triggered prior to movement")
-        self.assertEqual([k for k, _ in ha_mqtt.events(prev, cur)], ["error"])
-        self.assertIn("Probe triggered prior to movement", ha_mqtt.events(prev, cur)[0][1])
+        self.assertEqual([k for k, _ in ha_events.events(prev, cur)], ["error"])
+        self.assertIn("Probe triggered prior to movement", ha_events.events(prev, cur)[0][1])
         self.now[0] += 10
         self.link.poll()
-        self.assertEqual(ha_mqtt.events(cur, self.flat()), [])  # same line: no second notification
+        self.assertEqual(ha_events.events(cur, self.flat()), [])  # same line: no second notification
         self.assertIsNone(self.link._new_error)
 
     def test_probe_failure_during_print_keeps_the_reason(self):
@@ -572,7 +573,7 @@ class KlipperErrors(unittest.TestCase):
                          "Probe problem: Probe triggered prior to movement")
         prev = {"state": "RUNNING", "subtask_name": "cube", "progress": 40, "alarm": None, "end_reason": "none"}
         cur = self.flat()
-        out = ha_mqtt.events(prev, cur)
+        out = ha_events.events(prev, cur)
         self.assertEqual([k for k, _ in out], ["failed"])
         self.assertIn("Probe problem", out[0][1])
         self.assertIn("Probe triggered prior to movement", out[0][1])

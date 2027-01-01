@@ -8,6 +8,11 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import commands as ha_commands  # noqa: E402
+from pygmy.ha import const as ha_const  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
+from pygmy.ha import events as ha_events  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 from core import commands  # noqa: E402
 from ha import bridge  # noqa: E402
 
@@ -40,25 +45,25 @@ class HaBridgeTest(unittest.TestCase):
               ("pygmy/a1/cmd/light", b"ON"): ("a1", "light", True),
               ("pygmy/a1/cmd/light", b"OFF"): ("a1", "light", False)}
         for (topic, payload), want in ok.items():
-            self.assertEqual(ha_mqtt.parse_command(topic, payload, ("a1",)), want)
+            self.assertEqual(ha_commands.parse_command(topic, payload, ("a1",)), want)
         for topic, payload in (("pygmy/a1/cmd/light", b"PRESS"), ("pygmy/a1/cmd/pause", b"ON"),
                                ("pygmy/p1s/cmd/pause", b"PRESS"), ("pygmy/a1/cmd/gcode", b"PRESS"),
                                ("pygmy/a1/cmd/pause/x", b"PRESS"), ("other/a1/cmd/pause", b"PRESS")):
             with self.subTest(topic=topic, payload=payload):
-                self.assertIsNone(ha_mqtt.parse_command(topic, payload, ("a1",)))
+                self.assertIsNone(ha_commands.parse_command(topic, payload, ("a1",)))
 
     def test_ha_cannot_start_a_print(self):
         for action in ("start", "print_start", "confirm_print_start", "gcode", "move", "home"):
-            self.assertIsNone(ha_mqtt.parse_command(f"pygmy/a1/cmd/{action}", b"PRESS", ("a1",)))
-        topics = [cfg.get("command_topic") for _, cfg in ha_mqtt.discovery("a1")]
-        self.assertEqual(sorted(t for t in topics if t), sorted(f"pygmy/a1/cmd/{a}" for a in ha_mqtt.HA_ACTIONS))
+            self.assertIsNone(ha_commands.parse_command(f"pygmy/a1/cmd/{action}", b"PRESS", ("a1",)))
+        topics = [cfg.get("command_topic") for _, cfg in ha_discovery.discovery("a1")]
+        self.assertEqual(sorted(t for t in topics if t), sorted(f"pygmy/a1/cmd/{a}" for a in ha_const.HA_ACTIONS))
 
     def test_discovery_is_unique_and_marked_with_availability(self):
-        pairs = ha_mqtt.discovery("a1")
+        pairs = ha_discovery.discovery("a1")
         self.assertEqual(len({cfg["unique_id"] for _, cfg in pairs}), len(pairs))
         for topic, cfg in pairs:
             self.assertTrue(topic.startswith("homeassistant/") and topic.endswith("/config"))
-            self.assertEqual(cfg["availability_topic"], ha_mqtt.AVAILABILITY)
+            self.assertEqual(cfg["availability_topic"], ha_const.AVAILABILITY)
             component, obj = topic.split("/")[1], topic.split("/")[3]
             self.assertEqual(cfg["default_entity_id"], f"{component}.pygmy_a1_{obj}")
         temps = [cfg for _, cfg in pairs if cfg.get("device_class") == "temperature"]
@@ -69,13 +74,13 @@ class HaBridgeTest(unittest.TestCase):
         client = mock.Mock()
         with mock.patch("paho.mqtt.client.Client", return_value=client), mock.patch("threading.Thread"):
             self.bridge().start()
-        client.will_set.assert_called_once_with(ha_mqtt.AVAILABILITY, "offline", retain=True)
+        client.will_set.assert_called_once_with(ha_const.AVAILABILITY, "offline", retain=True)
         b = self.bridge()
         b._on_connect(b.client, None, None, mock.Mock(is_failure=False), None)
-        self.assertIn((ha_mqtt.AVAILABILITY, "online", True), b.client.sent)
+        self.assertIn((ha_const.AVAILABILITY, "online", True), b.client.sent)
         self.assertEqual(b.client.subscribed, "pygmy/+/cmd/+")
         retained = [t for t, _, r in b.client.sent if r and t.endswith("/config")]
-        self.assertEqual(len(retained), len(ha_mqtt.discovery("a1")))
+        self.assertEqual(len(retained), len(ha_discovery.discovery("a1")))
 
     def test_state_is_flat_and_sent_only_on_change(self):
         b = self.bridge()
@@ -123,15 +128,15 @@ class HaBridgeTest(unittest.TestCase):
               ("pygmy/a1/cmd/dismiss_spaghetti", b"PRESS"): ("a1", "dismiss_spaghetti", None)}
         for (topic, payload), want in ok.items():
             with self.subTest(topic=topic):
-                self.assertEqual(ha_mqtt.parse_command(topic, payload, ("a1",)), want)
+                self.assertEqual(ha_commands.parse_command(topic, payload, ("a1",)), want)
         for action, payload in (("fan_part", b"101"), ("speed", b"turbo"), ("opt_unknown", b"ON"),
                                 ("read_e1", b"PRESS"), ("temperature", b"200"), ("move", b"PRESS"),
                                 ("start", b"PRESS")):
             with self.subTest(action=action):
-                self.assertIsNone(ha_mqtt.parse_command(f"pygmy/a1/cmd/{action}", payload, ("a1",)))
+                self.assertIsNone(ha_commands.parse_command(f"pygmy/a1/cmd/{action}", payload, ("a1",)))
 
     def test_discovery_for_ams_slots_and_controls(self):
-        pairs = ha_mqtt.discovery("a1", slots=("A1", "A2"), units=("A",))
+        pairs = ha_discovery.discovery("a1", slots=("A1", "A2"), units=("A",))
         cfg = dict(pairs)
         self.assertIn("homeassistant/sensor/pygmy_a1/ams_a1/config", cfg)
         self.assertIn("homeassistant/sensor/pygmy_a1/ams_a2_remain/config", cfg)
@@ -149,7 +154,7 @@ class HaBridgeTest(unittest.TestCase):
         self.assertEqual(cfg["homeassistant/camera/pygmy_a1/last_photo/config"]["topic"], "pygmy/a1/photo")
 
     def test_ams_entities_live_on_their_own_device(self):
-        cfg = dict(ha_mqtt.discovery("a1", name="AUNA A1", slots=("A1", "B2"), units=("A", "B")))
+        cfg = dict(ha_discovery.discovery("a1", name="AUNA A1", slots=("A1", "B2"), units=("A", "B")))
         for topic, unit in (("homeassistant/sensor/pygmy_a1/ams_a1/config", "A"),
                             ("homeassistant/sensor/pygmy_a1/ams_a1_remain/config", "A"),
                             ("homeassistant/sensor/pygmy_a1/ams_b2_state/config", "B"),
@@ -168,7 +173,7 @@ class HaBridgeTest(unittest.TestCase):
 
     def test_a1_profile_drops_what_it_does_not_have(self):
         a1 = {"fans": ["part"], "options": ["auto_recovery", "sound_enable", "filament_tangle_detect"]}
-        cfg = dict(ha_mqtt.discovery("a1", slots=("A1",), units=("A",), profile=a1))
+        cfg = dict(ha_discovery.discovery("a1", slots=("A1",), units=("A",), profile=a1))
         for topic in ("homeassistant/sensor/pygmy_a1/fan_aux/config",
                       "homeassistant/sensor/pygmy_a1/fan_chamber/config",
                       "homeassistant/number/pygmy_a1/set_fan_aux/config",
@@ -178,12 +183,12 @@ class HaBridgeTest(unittest.TestCase):
         self.assertIn("homeassistant/number/pygmy_a1/set_fan_part/config", cfg)
         self.assertIn("homeassistant/switch/pygmy_a1/opt_pygmy_spaghetti/config", cfg)
         self.assertIn("homeassistant/switch/pygmy_a1/opt_auto_recovery/config", cfg)
-        partial = dict(ha_mqtt.discovery("a1", profile={"fans": ["part"], "options": ["sound_enable"]}))
+        partial = dict(ha_discovery.discovery("a1", profile={"fans": ["part"], "options": ["sound_enable"]}))
         self.assertIn("homeassistant/switch/pygmy_a1/opt_sound_enable/config", partial)
         self.assertIn("homeassistant/switch/pygmy_a1/opt_pygmy_spaghetti/config", partial)
         self.assertNotIn("homeassistant/switch/pygmy_a1/opt_auto_recovery/config", partial)
         # No profile: today's full set stays.
-        full = dict(ha_mqtt.discovery("a1"))
+        full = dict(ha_discovery.discovery("a1"))
         for topic in ("homeassistant/sensor/pygmy_a1/fan_aux/config",
                       "homeassistant/sensor/pygmy_a1/fan_chamber/config",
                       "homeassistant/number/pygmy_a1/set_fan_aux/config",
@@ -198,7 +203,7 @@ class HaBridgeTest(unittest.TestCase):
                       {"slot": "A1", "material": "PLA", "name": "Basic", "color": "AC95D5FF", "remain": 80,
                        "active": True, "empty": False, "profile_id": "GFA00"},
                       {"slot": "A2", "empty": True, "active": False}]}]}
-        flat = ha_mqtt.flat_state(status)
+        flat = ha_state.flat_state(status)
         self.assertEqual((flat["fan_aux"], flat["fan_chamber"]), (30, 0))
         self.assertNotIn("door", flat)
         self.assertEqual(flat["spaghetti_score"], 0.42)
@@ -207,7 +212,7 @@ class HaBridgeTest(unittest.TestCase):
                                              "active": True, "empty": False, "profile_id": "GFA00"})
         self.assertTrue(flat["ams"]["A2"]["empty"])
         self.assertEqual(flat["ams_humidity"], {"A": "C"})
-        empty = ha_mqtt.flat_state({})
+        empty = ha_state.flat_state({})
         self.assertEqual((empty["ams"], empty["ams_humidity"]), ({}, {}))
 
     def test_finish_publishes_the_photo_before_the_event(self):
@@ -251,7 +256,7 @@ class HaBridgeTest(unittest.TestCase):
         status["ams_units"] = [{"unit": "A", "humidity": 4, "slots": [{"slot": "A1", "empty": True}]}]
         b.publish_states()  # the layout gained one BMCU unit: discovery is republished
         cleared = {t for t, p, r in b.client.sent if r and p == ""}
-        self.assertTrue(set(ha_mqtt.bmcu_dropped_topics("a1", "A")) <= cleared)
+        self.assertTrue(set(ha_discovery.bmcu_dropped_topics("a1", "A")) <= cleared)
         self.assertNotIn("homeassistant/sensor/pygmy_a1/ams_a1_remain/config", cleared)
         kept = {t for t, p, r in b.client.sent if r and p}
         for topic in ("homeassistant/sensor/pygmy_a1/ams_a1/config",
@@ -270,7 +275,7 @@ class HaBridgeTest(unittest.TestCase):
 
     def test_discovery_with_two_lights_makes_one_entity_each(self):
         lights = [{"name": "chamber", "label": "Chamber light"}, {"name": "work", "label": "Work light"}]
-        cfg = dict(ha_mqtt.discovery("a1", lights=lights))
+        cfg = dict(ha_discovery.discovery("a1", lights=lights))
         self.assertIn("homeassistant/light/pygmy_a1/light_chamber/config", cfg)
         self.assertIn("homeassistant/light/pygmy_a1/light_work/config", cfg)
         self.assertNotIn("homeassistant/light/pygmy_a1/light/config", cfg)
@@ -365,18 +370,18 @@ class ServerHaAction(unittest.TestCase):
 
 class FanAndSpool(unittest.TestCase):
     def test_fan_and_spool_reach_ha(self):
-        flat = ha_mqtt.flat_state({"fans": {"part": 70}, "spool": {"material": "PLA", "color": "AC95D5FF"}})
+        flat = ha_state.flat_state({"fans": {"part": 70}, "spool": {"material": "PLA", "color": "AC95D5FF"}})
         self.assertEqual((flat["fan"], flat["spool_material"], flat["spool_color"]), (70, "PLA", "#AC95D5"))
-        empty = ha_mqtt.flat_state({})
+        empty = ha_state.flat_state({})
         self.assertEqual((empty["fan"], empty["spool_material"], empty["spool_color"]), (None, None, None))
-        spool = dict((t.split("/")[-2], c) for t, c in ha_mqtt.discovery("a1"))["spool"]
+        spool = dict((t.split("/")[-2], c) for t, c in ha_discovery.discovery("a1"))["spool"]
         self.assertEqual(spool["json_attributes_topic"], "pygmy/a1/state")
 
 class Notifications(unittest.TestCase):
     RUN = {"state": "RUNNING", "subtask_name": "cube", "end_reason": "none", "alarm": None, "spaghetti": "safe"}
 
     def ev(self, prev, **cur):
-        return [k for k, _ in ha_mqtt.events(prev, {**self.RUN, **cur})]
+        return [k for k, _ in ha_events.events(prev, {**self.RUN, **cur})]
 
     def test_finish_notifies_once(self):
         self.assertEqual(self.ev(self.RUN, state="FINISH"), ["finished"])
@@ -389,9 +394,9 @@ class Notifications(unittest.TestCase):
 
     def test_hands_on_codes_do_not_notify(self):
         status = {"state": "PAUSE", "attention": [{"handling": "persona", "description": "carica filamento"}]}
-        self.assertIsNone(ha_mqtt.flat_state(status)["alarm"])
+        self.assertIsNone(ha_state.flat_state(status)["alarm"])
         status["attention"].append({"handling": "sicurezza", "description": "ugello intasato"})
-        self.assertEqual(ha_mqtt.flat_state(status)["alarm"], "ugello intasato")
+        self.assertEqual(ha_state.flat_state(status)["alarm"], "ugello intasato")
         self.assertEqual(self.ev(self.RUN, alarm="ugello intasato"), ["error"])
 
     def test_spaghetti_notifies_on_the_edge(self):
@@ -403,11 +408,11 @@ class Notifications(unittest.TestCase):
         self.assertEqual(self.ev({**self.RUN, "state": "IDLE"}), [])
 
     def test_notification_has_no_serial_or_ip(self):
-        text = repr(ha_mqtt.events(self.RUN, {**self.RUN, "state": "FINISH"}))
+        text = repr(ha_events.events(self.RUN, {**self.RUN, "state": "FINISH"}))
         self.assertNotRegex(text, r"\d+\.\d+\.\d+\.\d+|serial")
 
     def text(self, prev, lang="it", minutes=None, **cur):
-        return [m for _, m in ha_mqtt.events(prev, {**self.RUN, **cur}, lang, minutes)]
+        return [m for _, m in ha_events.events(prev, {**self.RUN, **cur}, lang, minutes)]
 
     def test_texts_italian(self):
         run = {**self.RUN, "subtask_name": "plate2", "layer_num": 27, "total_layers": 60, "progress": 45}
@@ -429,7 +434,7 @@ class Notifications(unittest.TestCase):
     def test_texts_english_default_and_missing_facts(self):
         self.assertEqual(self.text({**self.RUN, "subtask_name": None}, lang="en", state="FINISH", subtask_name=None),
                          ["✅ Print finished. Clear the plate."])
-        self.assertEqual(ha_mqtt.duration(45), "45 min")
+        self.assertEqual(ha_events.duration(45), "45 min")
 
     def test_bridge_tracks_print_minutes(self):
         bridge = ha_mqtt.HaBridge("h", 1, "u", "p", ["a1"], None, None)
@@ -439,8 +444,8 @@ class Notifications(unittest.TestCase):
         self.assertIsNone(bridge.track("a1", None, {"state": "RUNNING"}))  # started before a restart: unknown
 
     def test_event_entity_in_discovery(self):
-        cfg = dict((t, c) for t, c in ha_mqtt.discovery("a1"))["homeassistant/event/pygmy_a1/event/config"]
-        self.assertEqual(cfg["event_types"], list(ha_mqtt.EVENT_TYPES))
+        cfg = dict((t, c) for t, c in ha_discovery.discovery("a1"))["homeassistant/event/pygmy_a1/event/config"]
+        self.assertEqual(cfg["event_types"], list(ha_events.EVENT_TYPES))
 
 
 if __name__ == "__main__":

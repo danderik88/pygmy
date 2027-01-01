@@ -17,6 +17,8 @@ sys.path.insert(0, str(ROOT / "src" / "pygmy"))
 sys.path.insert(0, str(ROOT / "tests"))
 from pygmy import server  # noqa: E402
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 from tools import accessories, power  # noqa: E402
 from testkit import FakeLink, installed, make_app, set_ha_mode  # noqa: E402
 
@@ -364,7 +366,7 @@ class Mirror(Fixture):
 
     def test_mirror_config(self):
         acc = [{"id": "ab12", "name": "Chamber heater"}]
-        found = {t: c for t, c in ha_mqtt.discovery("p1", "One", accessories=acc)}
+        found = {t: c for t, c in ha_discovery.discovery("p1", "One", accessories=acc)}
         cfg = found["homeassistant/sensor/pygmy_p1/acc_ab12/config"]
         self.assertEqual(cfg["unique_id"], "pygmy_p1_acc_ab12")
         self.assertEqual(cfg["name"], "Chamber heater")
@@ -373,7 +375,7 @@ class Mirror(Fixture):
         self.assertIn("or 'unknown'", cfg["value_template"])
         self.assertIn(".get('ab12')", cfg["json_attributes_template"])
         self.assertEqual(cfg["json_attributes_topic"], "pygmy/p1/state")
-        flat = ha_mqtt.flat_state({"accessories": [{"id": "ab12", "state": "heat", "entity_id": "climate.test_chamber",
+        flat = ha_state.flat_state({"accessories": [{"id": "ab12", "state": "heat", "entity_id": "climate.test_chamber",
                                                     "current": 38.5, "target": 45, "kind": "heater"}]})
         self.assertEqual(flat["accessories"], {"ab12": {"state": "heat", "entity_id": "climate.test_chamber",
                                                          "current_temperature": 38.5, "temperature": 45}})

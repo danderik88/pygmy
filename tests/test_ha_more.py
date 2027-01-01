@@ -9,7 +9,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from testkit import installed, make_app, server  # noqa: E402
 from tools import status as status_tools  # noqa: E402
 from pygmy import onboard, printer_link  # noqa: E402
-from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import commands as ha_commands  # noqa: E402
+from pygmy.ha import discovery as ha_discovery  # noqa: E402
+from pygmy.ha import state as ha_state  # noqa: E402
 
 
 def find(pairs, alias, obj):
@@ -18,8 +20,8 @@ def find(pairs, alias, obj):
 
 class Section1Entities(unittest.TestCase):
     def setUp(self):
-        self.a1 = dict(ha_mqtt.discovery("a1"))
-        self.p1 = dict(ha_mqtt.discovery("p1s", slots=("A1",), units=("A",)))
+        self.a1 = dict(ha_discovery.discovery("a1"))
+        self.p1 = dict(ha_discovery.discovery("p1s", slots=("A1",), units=("A",)))
 
     def test_a1_applying_entities_exist_with_exact_names(self):
         names = {"stage": "Stage", "total_layers": "Total layers", "speed_percent": "Speed",
@@ -67,21 +69,21 @@ class Section1Entities(unittest.TestCase):
         self.assertEqual(snap["heatbreak_fan"], 100)
         self.assertEqual(snap["wifi_signal"], -69)
         self.assertEqual(printer_link.to_snapshot({"heatbreak_fan_speed": "0"})["heatbreak_fan"], 0)
-        self.assertEqual(ha_mqtt.flat_state({"tray_now": 254})["active_slot"], "external")
-        self.assertEqual(ha_mqtt.flat_state({"tray_now": 255})["active_slot"], "none")
-        self.assertEqual(ha_mqtt.flat_state({"tray_now": 5})["active_slot"], "B2")
-        self.assertEqual(ha_mqtt.flat_state({"ams_status": 0x0100})["ams_status"], "filament change")
+        self.assertEqual(ha_state.flat_state({"tray_now": 254})["active_slot"], "external")
+        self.assertEqual(ha_state.flat_state({"tray_now": 255})["active_slot"], "none")
+        self.assertEqual(ha_state.flat_state({"tray_now": 5})["active_slot"], "B2")
+        self.assertEqual(ha_state.flat_state({"ams_status": 0x0100})["ams_status"], "filament change")
 
 
 class ChamberOnlyWhereHardwareExists(unittest.TestCase):
     def test_absent_for_non_chamber_models(self):
         for profile in (None, {"fans": ["part"]}):
-            pairs = dict(ha_mqtt.discovery("a1", profile=profile))
+            pairs = dict(ha_discovery.discovery("a1", profile=profile))
             self.assertIsNone(find(pairs, "a1", "chamber_temp"))
             self.assertIsNone(find(pairs, "a1", "door"))
 
     def test_present_for_a_chamber_model(self):
-        pairs = dict(ha_mqtt.discovery("a1", profile={"chamber_sensor": True}))
+        pairs = dict(ha_discovery.discovery("a1", profile={"chamber_sensor": True}))
         self.assertEqual(find(pairs, "a1", "chamber_temp")["name"], "Chamber")
         door = find(pairs, "a1", "door")
         self.assertEqual(door["name"], "Door")
@@ -90,8 +92,8 @@ class ChamberOnlyWhereHardwareExists(unittest.TestCase):
 
 class HiddenDiagnostics(unittest.TestCase):
     def test_all_section4_entities_are_diagnostics_but_enabled(self):
-        pairs = dict(ha_mqtt.discovery("a1"))
-        for obj, label in ha_mqtt.DIAG_FIELDS:
+        pairs = dict(ha_discovery.discovery("a1"))
+        for obj, label in ha_discovery.DIAG_FIELDS:
             cfg = find(pairs, "a1", obj)
             self.assertIsNotNone(cfg, obj)
             self.assertNotIn("enabled_by_default", cfg, obj)
@@ -100,14 +102,14 @@ class HiddenDiagnostics(unittest.TestCase):
 
     def test_ams_info_and_slot_state_are_diagnostics_but_enabled(self):
         for obj in ("ams_a_info", "ams_a1_state"):
-            cfg = find(dict(ha_mqtt.discovery("p1s", slots=("A1",), units=("A",))), "p1s", obj)
+            cfg = find(dict(ha_discovery.discovery("p1s", slots=("A1",), units=("A",))), "p1s", obj)
             self.assertNotIn("enabled_by_default", cfg, obj)
             self.assertEqual(cfg["entity_category"], "diagnostic")
 
     def test_no_entity_is_disabled_by_default(self):
-        for pairs in (ha_mqtt.discovery("a1"),
-                      ha_mqtt.discovery("p1s", slots=("A1",), units=("A",)),
-                      ha_mqtt.serial_unit_discovery("00600A000008996", "AMS 2 Pro", "p1s", "A", "P1S")):
+        for pairs in (ha_discovery.discovery("a1"),
+                      ha_discovery.discovery("p1s", slots=("A1",), units=("A",)),
+                      ha_discovery.serial_unit_discovery("00600A000008996", "AMS 2 Pro", "p1s", "A", "P1S")):
             for topic, cfg in pairs:
                 self.assertNotIn("enabled_by_default", cfg, topic)
 
@@ -141,11 +143,11 @@ class FirmwareVersion(unittest.TestCase):
 
 class PlateDetectionSwitch(unittest.TestCase):
     def test_parse_command(self):
-        self.assertEqual(ha_mqtt.parse_command("pygmy/a1/cmd/plate_detection", b"ON", ("a1",)),
+        self.assertEqual(ha_commands.parse_command("pygmy/a1/cmd/plate_detection", b"ON", ("a1",)),
                          ("a1", "plate_detection", True))
-        self.assertEqual(ha_mqtt.parse_command("pygmy/a1/cmd/plate_detection", b"OFF", ("a1",)),
+        self.assertEqual(ha_commands.parse_command("pygmy/a1/cmd/plate_detection", b"OFF", ("a1",)),
                          ("a1", "plate_detection", False))
-        self.assertIsNone(ha_mqtt.parse_command("pygmy/a1/cmd/plate_detection", b"PRESS", ("a1",)))
+        self.assertIsNone(ha_commands.parse_command("pygmy/a1/cmd/plate_detection", b"PRESS", ("a1",)))
 
     def test_ha_action_sends_xcam_control_set_payload(self):
         link = mock.Mock()
@@ -163,7 +165,7 @@ class PlateDetectionSwitch(unittest.TestCase):
 
 class StateFlags(unittest.TestCase):
     def test_flat_state_wires_the_new_fields(self):
-        flat = ha_mqtt.flat_state({"stage": 13, "prepare_percent": 80, "print_source": "idle",
+        flat = ha_state.flat_state({"stage": 13, "prepare_percent": 80, "print_source": "idle",
                                    "speed_percent": 100, "filament_sensor": True, "sd_card": True,
                                    "firmware_update": False, "timelapse": False, "camera_recording": True,
                                    "plate_detection": True, "firmware_version": "01.05.00.00",
@@ -189,10 +191,10 @@ class EmptyAms(unittest.TestCase):
         unit, = status["ams_units"]
         self.assertEqual([s["slot"] for s in unit["slots"]], ["A1", "A2", "A3", "A4"])
         self.assertTrue(all(s["empty"] for s in unit["slots"]))
-        flat = ha_mqtt.flat_state(status)
+        flat = ha_state.flat_state(status)
         self.assertEqual(flat["ams_humidity"], {"A": "B"})
         self.assertTrue(all(flat["ams"][s]["empty"] for s in ("A1", "A2", "A3", "A4")))
-        pairs = dict(ha_mqtt.discovery("p1s", slots=tuple(flat["ams"]), units=("A",)))
+        pairs = dict(ha_discovery.discovery("p1s", slots=tuple(flat["ams"]), units=("A",)))
         self.assertEqual(find(pairs, "p1s", "ams_a1")["name"], "Slot A1")
         self.assertEqual(find(pairs, "p1s", "ams_a1_remain")["name"], "Slot A1 remaining")
         self.assertIsNone(find(pairs, "p1s", "ams_a_humidity"))

@@ -8,7 +8,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from testkit import installed, make_app, server  # noqa: E402
 from moonraker_link import MoonrakerLink  # noqa: E402
 from printer_link import to_snapshot  # noqa: E402
-from ha import mqtt as ha_mqtt  # noqa: E402
+from ha import discovery as ha_discovery  # noqa: E402
 
 PAGE = (ROOT / "src" / "pygmy" / "app.html").read_text()
 
@@ -81,12 +81,12 @@ class SingleLightTileUnchanged(unittest.TestCase):
 
 class HomeAssistantLights(unittest.TestCase):
     def test_one_entity_per_light_only_when_several(self):
-        single = dict(ha_mqtt.discovery("a1"))
+        single = dict(ha_discovery.discovery("a1"))
         self.assertIn("homeassistant/light/pygmy_a1/light/config", single)
 
         lights = [{"name": "chamber_light", "label": "Chamber light", "on": True},
                   {"name": "work_light", "label": "Work light", "on": False}]
-        multi = dict(ha_mqtt.discovery("a1", lights=lights))
+        multi = dict(ha_discovery.discovery("a1", lights=lights))
         self.assertNotIn("homeassistant/light/pygmy_a1/light/config", multi)
         self.assertIn("homeassistant/light/pygmy_a1/light_chamber_light/config", multi)
         self.assertEqual(multi["homeassistant/light/pygmy_a1/light_work_light/config"]["unique_id"],

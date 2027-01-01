@@ -11,9 +11,11 @@ import time
 import urllib.request
 
 try:
-    from .ha.mqtt import TEXT, events, flat_state
+    from .ha.events import TEXT, events
+    from .ha.state import flat_state
 except ImportError:  # server.py runs with src/pygmy on sys.path
-    from ha.mqtt import TEXT, events, flat_state
+    from ha.events import TEXT, events
+    from ha.state import flat_state
 
 try:
     from py_vapid import Vapid02

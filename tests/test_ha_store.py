@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 from pygmy.ha import mqtt as ha_mqtt  # noqa: E402
+from pygmy.ha import const as ha_const  # noqa: E402
 
 STATUS = {"connected": True, "state": "RUNNING", "progress": 42, "remaining_time": 17, "layer_num": 3,
           "total_layers": 90, "subtask_name": "x", "speed_level": 2, "hms_count": 0, "chamber_light": True,
@@ -68,7 +69,7 @@ class HaStoreTest(unittest.TestCase):
         self.assertEqual(sent["x/config"], "{}")
         self.assertEqual(sent["y/config"], "")
         self.assertNotIn("pygmy/a1/state", sent)
-        self.assertEqual(sent[ha_mqtt.AVAILABILITY], "online")
+        self.assertEqual(sent[ha_const.AVAILABILITY], "online")
 
     def test_tick_feeds_store_while_broker_is_down(self):
         status = dict(STATUS)
@@ -119,7 +120,7 @@ class HaStoreTest(unittest.TestCase):
         configs = [t for t, _ in sent if t.endswith("/config")]
         self.assertEqual(set(configs), {t for t in b.store if t.endswith("/config")})
         self.assertTrue(all(v == "" for t, v in sent if t.endswith("/config")))
-        self.assertEqual(sent[-1], (ha_mqtt.AVAILABILITY, "offline"))
+        self.assertEqual(sent[-1], (ha_const.AVAILABILITY, "offline"))
         self.assertTrue(any(v for t, v in b.store.items() if t.endswith("/config")))  # the store keeps them
 
     def test_reconnect_to_same_broker_keeps_discovery(self):
