@@ -108,17 +108,18 @@ BUTTONS = (("pause", "Pause"), ("resume", "Resume"), ("stop", "Stop"), ("plate_c
            ("clear_errors", "Clear errors"), ("dismiss_spaghetti", "Not spaghetti"))
 
 
-def discovery(alias, name=None, slots=(), units=(), profile=None, lights=(), accessories=()):
+def discovery(alias, name=None, slots=(), units=(), profile=None, lights=(), accessories=(), maker="Bambu Lab"):
     """(topic, config) pairs, published retained so HA rebuilds the entities after a restart.
 
     slots/units come from the AMS this printer reports right now (e.g. "A1", "A").
     profile is what this printer really has ({"fans": [...], "options": [...]}); None means try everything.
     lights: one entity per light when there is more than one, else the single Light entity.
     accessories: this printer's accessories ({"id", "name"}), one sensor each on the printer's device.
+    maker: the device's manufacturer as Home Assistant shows it.
     Entity ids are pygmy_<alias>_*.
     """
     printer_name = name or alias.upper()
-    device = {"identifiers": [f"pygmy_{alias}"], "name": printer_name, "manufacturer": "Bambu Lab"}
+    device = {"identifiers": [f"pygmy_{alias}"], "name": printer_name, "manufacturer": maker}
 
     def ams_device(unit):
         return {"identifiers": [f"pygmy_{alias}_ams_{unit}"], "name": f"{printer_name} AMS {unit}",

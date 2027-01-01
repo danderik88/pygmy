@@ -45,5 +45,13 @@ class DiscoveryEnglish(unittest.TestCase):
             self.assertIn(value, spaghetti)
 
 
+
+
+class MakerTest(unittest.TestCase):
+    def test_a_klipper_printer_is_not_labelled_bambu(self):
+        makers = {c["device"]["manufacturer"] for _, c in ha_discovery.discovery("k1", maker="Klipper")}
+        self.assertEqual(makers, {"Klipper"})
+
+
 if __name__ == "__main__":
     unittest.main()

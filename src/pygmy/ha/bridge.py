@@ -11,7 +11,7 @@ import urllib.parse
 
 import onboard
 from core import commands, settings
-from core.lookup import link_of, printer_id, read_status
+from core.lookup import is_bambu, link_of, printer_id, read_status
 from core.registry import Registry
 from core.schema import as_text
 from core.settings import HA_MODES
@@ -216,6 +216,7 @@ def start_ha(app):
         snapshot=snapshot, profile=lambda alias: printers.profile_of(app, alias),
         ams_drying=lambda alias: onboard.ams_drying(printers.model_code(alias)),
         shared=lambda alias: ha_shared(app, alias),
+        maker=lambda alias: "Bambu Lab" if is_bambu(app.links, alias) else "Klipper",
         ams_store=(lambda: _ams_map_load(app), lambda known: _ams_map_save(app, known)) if app.db is not None else None,
         accessories=lambda alias: [a for a in accessories_load(app) if a["printer"] == alias])
     app.ha.start()

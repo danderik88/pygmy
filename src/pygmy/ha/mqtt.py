@@ -21,7 +21,7 @@ _TRANSPORT = threading.RLock()  # one MQTT client at a time: concurrent saves mu
 
 class HaBridge:
     def __init__(self, host, port, user, password, aliases, read_status, run_action, names=None, lang="en",
-                 snapshot=None, profile=None, ams_drying=None, shared=None, ams_store=None, accessories=None):
+                 snapshot=None, profile=None, ams_drying=None, shared=None, ams_store=None, accessories=None, maker=None):
         self.names = names or {}
         self.host, self.port, self.user, self.password = host, port, user, password
         self.aliases = tuple(aliases)
@@ -31,6 +31,7 @@ class HaBridge:
         self.profile = profile  # alias -> what the printer has, or None for the full set
         self.shared = shared  # alias -> Home Assistant may see it; None shares every printer
         self.can_dry = ams_drying  # alias -> the model can start AMS drying; None keeps the full set
+        self.maker = maker  # alias -> manufacturer name; None = "Bambu Lab"
         self.accessories = accessories  # alias -> [{"id", "name"}] of the printer's accessories; None = none
         self.client = None
         self.reason = None  # why the last MQTT connect failed
@@ -211,7 +212,8 @@ class HaBridge:
         put = functools.partial(self.put, send=send)
         light_dicts = [{"name": n, "label": lb} for n, lb in lights]
         for topic, config in discovery(alias, self.names.get(alias), slots, units, profile=self._profile(alias),
-                                       lights=light_dicts, accessories=self._accessories(alias)):
+                                       lights=light_dicts, accessories=self._accessories(alias),
+                                       maker=self.maker(alias) if self.maker else "Bambu Lab"):
             put(topic, json.dumps(config), retain=True)
         if len(lights) > 1:  # per-light entities replace the single Light one
             put(light_config_topic(alias), "", retain=True)
