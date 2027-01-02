@@ -251,7 +251,7 @@ const R = { id: "a", name: "HA", ip: "192.0.2.5", replaces: null };
         self.assertIn("is paused: stop the print to reprint a file", click)
         self.assertIn("is printing: wait for it to finish", click)
         self.assertLess(click.index("if (f.busyState) return toast("), click.index('$("filesheet").hidden = false'))
-        self.assertEqual(len(re.findall(r"function loadFiles\(", page)), 1)  # the library's loader must not be shadowed
+        self.assertNotIn("function loadFiles(", page)  # the old sliced-file list is gone
         self.assertIn("r.reading === true", page)
         self.assertIn("Can't read the files: the printer is not answering", page)
 

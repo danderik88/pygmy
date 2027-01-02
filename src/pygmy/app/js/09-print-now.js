@@ -1,4 +1,4 @@
-// Print now: four numbered steps, a per-printer queue and the Files screen.
+// Print now: four numbered steps, a per-printer queue and the Models screen.
 // The app only handles the server slicer; without it a link still goes to Orca-Cad.
 let ninfo = null;
 const serverSlicer = () => !!(ninfo && ninfo.slicer);
@@ -329,6 +329,23 @@ document.addEventListener("change", async e => {
   } catch (err) { toast(err.message); }
 });
 
+// One path for a chosen file and a stored model: upload or draft, then the same Print now steps.
+async function pnModelStart(name, send) {
+  if (!ninfo) await loadStep2();
+  const printer = PN.printer || PRINTER;
+  pnNewModel();
+  pnProgress(`Uploading ${name}…`);
+  try {
+    const body = await send(printer);
+    if (!serverSlicer()) { pnProgress(""); return toast("Sent to Orca-Cad"); }
+    PN.id = body.id; PN.reqPrinter = printer; PN.facts = body.facts || { plates: 1, colors: [] }; PN.name = name;
+    pnModelReady();
+  } catch (e) { pnProgress(e.message); }
+}
+function pnUseModel(id, name) {
+  return pnModelStart(name, printer => rpc("model_use", { id, printer }));
+}
+
 $("mfile").onchange = async () => {
   const f = $("mfile").files[0]; $("mfile").value = ""; if (!f) return;
   if (f.size > 100 * 1024 * 1024) return toast("File too big: 100 MB max");
@@ -339,17 +356,10 @@ $("mfile").onchange = async () => {
     } catch (e) { toast(e.message, 12000); }
     return;
   }
-  if (!ninfo) await loadStep2();
-  const printer = PN.printer || PRINTER;
-  pnNewModel();
-  pnProgress(`Uploading ${f.name}…`);
-  try {
+  return pnModelStart(f.name, printer => {
     const draft = serverSlicer() ? "?draft=1" : "";
-    const body = await putFile(`/model/${encodeURIComponent(printer)}/${encodeURIComponent(f.name)}${draft}`, f);
-    if (!serverSlicer()) { pnProgress(""); return toast("Sent to Orca-Cad"); }
-    PN.id = body.id; PN.reqPrinter = printer; PN.facts = body.facts || { plates: 1, colors: [] }; PN.name = f.name;
-    pnModelReady();
-  } catch (e) { pnProgress(e.message); }
+    return putFile(`/model/${encodeURIComponent(printer)}/${encodeURIComponent(f.name)}${draft}`, f);
+  });
 };
 // iOS ignores user-scalable=no in Safari: block the pinch gesture itself.
 document.addEventListener("gesturestart", e => e.preventDefault());

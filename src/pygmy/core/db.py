@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS settings (printer TEXT, key TEXT, value TEXT, PRIMARY
 CREATE TABLE IF NOT EXISTS print_requests (id INTEGER PRIMARY KEY, printer TEXT, url TEXT, created REAL, done INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS queue (id INTEGER PRIMARY KEY, printer TEXT, file_id INTEGER, own INTEGER, created REAL);
 CREATE TABLE IF NOT EXISTS models (request_id INTEGER PRIMARY KEY, data BLOB);
+CREATE TABLE IF NOT EXISTS model_library (id INTEGER PRIMARY KEY, name TEXT, size INTEGER, added REAL, data BLOB);
 CREATE TABLE IF NOT EXISTS prints (id INTEGER PRIMARY KEY, printer TEXT, name TEXT, source TEXT, file_id TEXT, started REAL, result TEXT, closed INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS error_codes (printer TEXT, code TEXT, description TEXT, first_seen REAL, last_seen REAL, count INTEGER, PRIMARY KEY (printer, code));
 """

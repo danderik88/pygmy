@@ -302,6 +302,16 @@ def store_model(app, rid, data):
                    OPEN_REQUESTS)
 
 
+def save_model(app, name, data):
+    """Keep a Print now model in the library, once per name and bytes; nothing is deleted automatically."""
+    if app.db is None:
+        return
+    with app.db:
+        if app.db.execute("SELECT 1 FROM model_library WHERE name=? AND data=?", (name, data)).fetchone() is None:
+            app.db.execute("INSERT INTO model_library (name, size, added, data) VALUES (?,?,?,?)",
+                           (name, len(data), time.time(), data))
+
+
 def upload_model(app, alias, name, data, engine=None, choices=None, slot=None, draft=False):
     """A model file from the phone becomes a request; sliced on the server or by Orca-Cad.
     draft: stop at status draft with the model's facts; the app slices later with slice_request."""
@@ -310,6 +320,7 @@ def upload_model(app, alias, name, data, engine=None, choices=None, slot=None, d
         raise ToolError("Formato non ammesso: serve un file STL, 3MF o STEP")
     if name.lower().endswith(".gcode.3mf"):  # already sliced: it belongs to Files, never to the slicer
         raise ToolError("This file is already sliced: it goes to Files, not to Print now.")
+    save_model(app, name, data)
     if draft:
         facts = slicer.model_facts(name, data)  # several plates: the app asks which one
         with app.db:
@@ -344,6 +355,57 @@ def upload_model(app, alias, name, data, engine=None, choices=None, slot=None, d
     app.slice_wake.set()
     return {"request_id": rid, "file_name": name, "file_size": len(data), "engine": engine,
             "outcome": "queued for slicing"}
+
+
+# --- The model library: models uploaded in Print now, kept for every printer ---
+
+@registry.tool("model_list", "", {"required": []}, control=True, app_only=True)
+def tool_model_list(app, _args):
+    rows = app.db.execute("SELECT id, name, size, added FROM model_library ORDER BY id DESC").fetchall()
+    keys = ("id", "name", "size", "added")
+    return as_text({"models": [dict(zip(keys, row)) for row in rows]})
+
+
+@registry.tool("model_use", "", {"required": []}, control=True, app_only=True)
+def tool_model_use(app, args):
+    """A new draft from a stored model: the same call and result as a Print now upload."""
+    printer_id(app.cfg["printers"], args)
+    mid = args.get("id")
+    if type(mid) is not int:
+        raise ToolError("Model not found")
+    row = app.db.execute("SELECT name, data FROM model_library WHERE id=?", (mid,)).fetchone()
+    if row is None:
+        raise ToolError("Model not found")
+    return as_text(upload_model(app, args["printer"], row[0], row[1], draft=True))
+
+
+@registry.tool("model_rename", "", {"required": []}, control=True, app_only=True)
+def tool_model_rename(app, args):
+    mid, raw = args.get("id"), args.get("name")
+    if type(mid) is not int or type(raw) is not str:
+        raise ToolError("id and name are required")
+    name = raw.strip()
+    row = app.db.execute("SELECT name FROM model_library WHERE id=?", (mid,)).fetchone()
+    if row is None:
+        raise ToolError("Model not found")
+    if not MODEL_NAME.fullmatch(name):
+        name += Path(row[0]).suffix
+    if not MODEL_NAME.fullmatch(name):
+        raise ToolError("Invalid model name: use letters, numbers, . _ - and end with .stl, .3mf or .step")
+    with app.db:
+        app.db.execute("UPDATE model_library SET name=? WHERE id=?", (name, mid))
+    return as_text({"id": mid, "name": name})
+
+
+@registry.tool("model_delete", "", {"required": []}, control=True, app_only=True)
+def tool_model_delete(app, args):
+    mid = args.get("id")
+    if type(mid) is not int:
+        raise ToolError("Model not found")
+    with app.db:
+        if not app.db.execute("DELETE FROM model_library WHERE id=?", (mid,)).rowcount:
+            raise ToolError("Model not found")
+    return as_text({"deleted": mid})
 
 
 @registry.tool("reply_request",

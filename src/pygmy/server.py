@@ -105,8 +105,9 @@ OLD_BOUND = (
         tool_list_printers tool_remove_printer tool_set_expert"""),
     (requests, """
         klipper_filaments queued_file_ids reset_stuck_slices slice_once slice_worker tool_cancel_request tool_confirm_gcode
-        tool_delete_file tool_prepare_gcode tool_print_requests tool_queue_add tool_queue_list tool_queue_remove tool_ready_files
-        tool_recheck tool_rename_file tool_reply_request tool_request_print tool_slice_request upload_file upload_model wake_orca"""),
+        tool_delete_file tool_model_delete tool_model_list tool_model_rename tool_model_use tool_prepare_gcode
+        tool_print_requests tool_queue_add tool_queue_list tool_queue_remove tool_ready_files tool_recheck
+        tool_rename_file tool_reply_request tool_request_print tool_slice_request upload_file upload_model wake_orca"""),
     (rpc, "call_tool dispatch visible_tools"),
     (spaghetti_tools, "note_spaghetti spaghetti_pause_on spaghetti_watch_on"),
     (status, """

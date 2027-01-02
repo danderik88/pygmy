@@ -63,41 +63,39 @@ $("queuelist").onclick = e => {
     act(async () => { await rpc("queue_remove", { id: Number(b.dataset.qr) }, false); await loadQueue(); }, "Removed from the queue");
 };
 
-// Files: the sliced files in the server folder, newest first.
-async function loadFiles() {
+// Models: the files uploaded in Print now, kept on the server.
+async function loadModels() {
   try {
-    const files = (await rpc("ready_files", {})).files;
-    $("filescard").innerHTML = files.length ? files.map(f => `<div class="file" style="flex-direction:column;align-items:stretch;gap:8px">
-      <span><b>${esc(f.name.replace(/\.gcode\.3mf$/, ""))}</b>
-      <span class="note">${esc(f.filament)} · ${esc(f.nozzle)} mm · ${Math.round(f.time_s / 60)} min${f.weight_g != null ? ` · ${Math.round(f.weight_g)} g` : ""}${f.plate ? ` · ${esc(plateLabel(f.plate))}` : ""}</span></span>
-      <div class="acts"><button class="btn" data-fp="${f.file_id}">Print</button><button class="btn" data-fq="${f.file_id}">Add to queue</button>
-      <button class="btn" data-fr="${f.file_id}">Rename</button><button class="btn" data-fd="${f.file_id}">Delete</button></div></div>`).join("")
-      : `<p class="note">No sliced files yet.</p>`;
+    const models = (await rpc("model_list", {})).models;
+    $("filescard").innerHTML = models.length ? models.map(m => `<div class="file" style="flex-direction:column;align-items:stretch;gap:8px">
+      <span><b>${esc(m.name)}</b>
+      <span class="note">${(m.size / 1024 / 1024).toFixed(1)} MB</span></span>
+      <div class="acts"><button class="btn" data-mp="${m.id}">Print</button>
+      <button class="btn" data-mr="${m.id}">Rename</button><button class="btn" data-md="${m.id}">Delete</button></div></div>`).join("")
+      : `<p class="note">No models yet.</p>`;
   } catch (e) { toast(e.message); }
 }
-function showFiles() {
+function showModels() {
   $("tab-new").hidden = true; $("filesview").hidden = false;
-  loadFiles(); scrollTo(0, 0);
+  loadModels(); scrollTo(0, 0);
 }
-$("filesbtn").onclick = showFiles;
+$("filesbtn").onclick = showModels;
 $("filesback").onclick = () => { $("filesview").hidden = true; $("tab-new").hidden = false; scrollTo(0, 0); };
 $("filescard").onclick = e => {
   const b = e.target.closest("button"); if (!b) return;
-  const id = Number(b.dataset.fp || b.dataset.fq || b.dataset.fr || b.dataset.fd);
-  if (b.dataset.fp) return pnStartPrint(id, null, PN.printer || PRINTER);
-  if (b.dataset.fq) return act(async () => {
-    await rpc("queue_add", { file_id: id, own: false, printer: PN.printer || PRINTER });
-    await loadQueue();
-  }, "Added to queue");
-  if (b.dataset.fr) {
-    const n = prompt("New name", b.closest(".file").querySelector("b").textContent);
-    if (n) act(async () => { await rpc("rename_file", { file_id: id, name: n }); await loadFiles(); });
+  const id = Number(b.dataset.mp || b.dataset.mr || b.dataset.md);
+  const name = b.closest(".file").querySelector("b").textContent;
+  if (b.dataset.mp) {
+    $("filesview").hidden = true; $("tab-new").hidden = false; scrollTo(0, 0);
+    return pnUseModel(id, name);
+  }
+  if (b.dataset.mr) {
+    const n = prompt("New name", name);
+    if (n) act(async () => { await rpc("model_rename", { id, name: n }); await loadModels(); });
     return;
   }
-  if (b.dataset.fd) {
-    if (confirm("Delete this file? A queued copy goes too."))
-      act(async () => { await rpc("delete_file", { file_id: id }); await loadFiles(); await loadQueue(); }, "Deleted");
-  }
+  if (b.dataset.md && confirm(`Delete ${name}?`))
+    act(async () => { await rpc("model_delete", { id }); await loadModels(); }, "Deleted");
 };
 async function loadNew() {
   if (!PN.id && !PN.fileId && !PN.gcode) PN.printer = await pnDefaultPrinter();  // a fresh job starts on the printer that is free
